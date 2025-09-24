@@ -27,13 +27,16 @@ from worker.tasks import process_review_task
 from fastapi.responses import RedirectResponse
 import urllib.parse
 from app.notify import manager
+from fastapi import Query
+import secrets  # Add this line at the top
+
 load_dotenv()
 
 app = FastAPI(title="CodeCritic - API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],  # Specific origin of your frontend
+    allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],  # Specific origin of your frontend
     allow_credentials=True,  # This is now allowed
     allow_methods=["*"],
     allow_headers=["*"],
@@ -263,49 +266,90 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
 
 
 @app.get("/api/auth/google")
-def google_login():
+def google_login(request: Request):
     """
-    Redirect to Google OAuth
+    Initiate Google OAuth login (v2 endpoint, proper parameters)
     """
-    from urllib.parse import urlencode
+    try:
+        # Use 127.0.0.1 for consistency
+        redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
 
-    google_auth_url = "https://accounts.google.com/o/oauth2/auth"
-    params = {
-        "client_id": GOOGLE_CLIENT_ID,
-        "redirect_uri": "http://localhost:8000/api/auth/google/callback",
-        "scope": "openid email profile",
-        "response_type": "code",
-        "access_type": "offline",
-        "prompt": "consent"
-    }
+        if not GOOGLE_CLIENT_ID:
+            raise HTTPException(status_code=500, detail="Google Client ID not configured")
 
-    auth_url = f"{google_auth_url}?{urlencode(params)}"
-    return RedirectResponse(url=auth_url)
+        # Secure random state to prevent CSRF
+        state = secrets.token_urlsafe(16)
+
+        google_auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
+        params = {
+            "client_id": GOOGLE_CLIENT_ID,
+            "redirect_uri": redirect_uri,
+            "scope": "openid email profile",
+            "response_type": "code",
+            "access_type": "offline",
+            "prompt": "consent",
+            "state": state
+        }
+
+        auth_url = f"{google_auth_url}?{urllib.parse.urlencode(params)}"
+
+        print(f"=== Google OAuth Initiation ===")
+        print(f"Client ID: {GOOGLE_CLIENT_ID}")
+        print(f"Redirect URI: {redirect_uri}")
+        print(f"Full Auth URL: {auth_url}")
+        print(f"State: {state}")
+
+        return RedirectResponse(url=auth_url)
+
+    except Exception as e:
+        print(f"Error in Google OAuth initiation: {e}")
+        raise HTTPException(status_code=500, detail="OAuth configuration error")
 @app.get("/api/auth/google/callback")
-def google_callback(code: str, db: Session = Depends(get_db)):
+def google_callback( code: str = Query(...),
+    scope: str = Query(None),
+    state: str = Query(None),
+    db: Session = Depends(get_db)):
     """
     Handle Google OAuth callback
     """
     try:
+        # Use consistent redirect_uri - match what's in Google Cloud Console
+        redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
+        
         token_url = "https://oauth2.googleapis.com/token"
         token_data = {
             "client_id": GOOGLE_CLIENT_ID,
             "client_secret": GOOGLE_CLIENT_SECRET,
             "code": code,
             "grant_type": "authorization_code",
-            "redirect_uri": "http://localhost:8000/api/auth/google/callback"
+            "redirect_uri": redirect_uri  # Use consistent URI
         }
         
+        print(f"Exchanging authorization code for access token...")
+        print(f"Redirect URI: {redirect_uri}")
+        print(f"Client ID: {GOOGLE_CLIENT_ID}")
+        
         token_response = http_requests.post(token_url, data=token_data)
+        token_response.raise_for_status()
         token_json = token_response.json()
         
         if "error" in token_json:
-            raise HTTPException(status_code=400, detail="Failed to get access token")
+            error_msg = token_json.get('error_description', 'Unknown error')
+            print(f"Error from Google token exchange: {error_msg}")
+            print(f"Full error response: {token_json}")
+            return RedirectResponse(url="http://127.0.0.1:3000/login?error=google_auth_failed")
         
         access_token = token_json["access_token"]
-        user_info_url = f"https://www.googleapis.com/oauth2/v2/userinfo?access_token={access_token}"
-        user_response = http_requests.get(user_info_url)
+        print("Access token received. Fetching user info...")
+        
+        # Use the proper Google API endpoint with Authorization header
+        user_info_url = "https://www.googleapis.com/oauth2/v2/userinfo"
+        headers = {"Authorization": f"Bearer {access_token}"}
+        user_response = http_requests.get(user_info_url, headers=headers)
+        user_response.raise_for_status()
         user_info = user_response.json()
+        
+        print(f"User info received: {user_info}")
         
         email = user_info.get("email")
         name = user_info.get("name")
@@ -331,22 +375,39 @@ def google_callback(code: str, db: Session = Depends(get_db)):
                 google_id=google_id,
                 full_name=name
             )
+            print(f"New user created: {user.email} (ID: {user.id})")
         else:
             if not user.google_id:
                 user.google_id = google_id
                 user.is_verified = True
                 db.commit()
                 db.refresh(user)
+                print(f"Existing user updated with Google ID: {user.email}")
+            else:
+                print(f"Existing user logged in: {user.email}")
         
         jwt_token = create_access_token(data={"user_id": user.id})
+        print(f"JWT token created for user ID: {user.id}")
         
-        return RedirectResponse(url=f"http://localhost:3000/login-success?token={jwt_token}")
-
+        frontend_redirect = f"http://127.0.0.1:3000/login-success?token={jwt_token}"
+        print(f"Redirecting to: {frontend_redirect}")
         
+        return RedirectResponse(url=frontend_redirect)
+        
+    except http_requests.exceptions.HTTPError as http_err:
+        print(f"HTTP error during Google OAuth: {http_err}")
+        if 'token_response' in locals():
+            print(f"Token response status: {token_response.status_code}")
+            print(f"Token response content: {token_response.text}")
+        return RedirectResponse(url="http://127.0.0.1:3000/login?error=token_exchange_failed")
+    except http_requests.exceptions.RequestException as req_e:
+        print(f"Request error during Google OAuth: {req_e}")
+        return RedirectResponse(url="http://127.0.0.1:3000/login?error=network_error")
     except Exception as e:
-        print(f"Google OAuth error: {e}")
-        return RedirectResponse(url="http://localhost:3000/login?error=google_auth_failed")
-
+        print(f"Unexpected error during Google OAuth: {e}")
+        import traceback
+        traceback.print_exc()
+        return RedirectResponse(url="http://127.0.0.1:3000/login?error=google_auth_failed")
 @app.post("/api/resend-verification")
 def resend_verification(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
