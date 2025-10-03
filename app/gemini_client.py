@@ -26,10 +26,11 @@ def get_analysis(prompt: str, max_tokens: int = 2048) -> str:
         from google.genai import types
         
         response = client.models.generate_content(
-            model="gemini-1.5-flash-002",  # ✅ Change to this (add -002)
+            model="gemini-1.5-flash-002",  # ✅ Correct model name
             contents=prompt,
             config=types.GenerateContentConfig(
-                max_output_tokens=max_tokens
+                max_output_tokens=max_tokens,
+                temperature=0.3  # More consistent output
             )
         )
         return response.text

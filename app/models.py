@@ -147,15 +147,16 @@ class FileBlob(Base):
 # Suggestion Model
 # --------------------------
 class RejectionReason(enum.Enum):
-    INCORRECT_SUGGESTION = "incorrect_suggestion"
-    NOT_APPLICABLE = "not_applicable"
-    PREFER_CURRENT_CODE = "prefer_current_code"
-    STYLE_PREFERENCE = "style_preference"
-    PERFORMANCE_CONCERN = "performance_concern"
-    READABILITY_ISSUE = "readability_issue"
-    CONTEXT_MISSING = "context_missing"
-    FALSE_POSITIVE = "false_positive"
-    CUSTOM = "custom"
+    # CHANGE THESE TO MATCH THE LOWERCASE STRING VALUES
+    incorrect_suggestion = "incorrect_suggestion"
+    not_applicable = "not_applicable"
+    prefer_current_code = "prefer_current_code"
+    style_preference = "style_preference"
+    performance_concern = "performance_concern"
+    readability_issue = "readability_issue"
+    context_missing = "context_missing"
+    false_positive = "false_positive"
+    # ... other reasons ...
 
 
 class SuggestionState(enum.Enum):

@@ -490,41 +490,38 @@ const Dashboard = () => {
     };
   }, [activeSessionId]);
 
-  const setupWebSocket = (sessionId) => {
-    try {
-      const token = getAuthToken();
-      const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
-      const websocket = new WebSocket(wsUrl);
+  // In Dashboard.tsx, update the setupWebSocket function:
 
-      websocket.onopen = () => {
-        console.log('WebSocket connected');
-      };
+const setupWebSocket = (sessionId) => {
+  try {
+    const token = getAuthToken();
+    const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
+    const websocket = new WebSocket(wsUrl);
 
-      websocket.onmessage = (event) => {
-  const data = JSON.parse(event.data);
-  if (data.type === 'new_suggestion') {
-    const newSuggestion = {
-      id: data.file_id, // use file_id as unique ID
-      message: data.review_text, // human-readable merged review
-      state: 'pending'
+    websocket.onopen = () => {
+      console.log('WebSocket connected');
     };
-    setSuggestions(prev => [...prev, newSuggestion]);
-    showToast('New suggestion received!', 'success');
+
+    websocket.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      console.log('WebSocket message:', data);
+      
+      if (data.type === 'new_suggestion' && data.suggestion) {
+        // Add new suggestion to the list
+        setSuggestions(prev => [...prev, data.suggestion]);
+        showToast('New suggestion received!', 'success');
+      }
+    };
+
+    websocket.onerror = (error) => {
+      console.error('WebSocket error:', error);
+    };
+
+    setWs(websocket);
+  } catch (error) {
+    console.error('Failed to setup WebSocket:', error);
   }
 };
-
-      
-
-      websocket.onerror = (error) => {
-        console.error('WebSocket error:', error);
-      };
-
-      setWs(websocket);
-    } catch (error) {
-      console.error('Failed to setup WebSocket:', error);
-    }
-  };
-
   const loadCurrentUser = async () => {
     try {
       const data = await authFetch(`${API_BASE_URL}/users/me`);

@@ -27,13 +27,13 @@ import string
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 import requests as http_requests
-from worker.tasks import process_review_task
 from fastapi.responses import RedirectResponse
 import urllib.parse
 from app.notify import manager
 from fastapi import Query
 import secrets  # Add this line at the top
-
+from worker.tasks import process_review_task, train_on_rejection # <-- ADD train_on_rejection here
+from fastapi.responses import RedirectResponse
 load_dotenv()
 
 app = FastAPI(title="CodeCritic - API")
@@ -715,8 +715,8 @@ def remove_peer_reviewer(session_id: int, peer_id: int, db: Session = Depends(ge
 @app.get("/api/sessions/active")
 def get_active_session(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     session = db.query(models.ReviewSession).filter(
-        ReviewSession.initiator_id == current_user.id,
-        ReviewSession.active == True
+        models.ReviewSession.initiator_id == current_user.id,
+        models.ReviewSession.active == True
     ).first()
     return {"active_session": session}
 # Add these endpoints to your app/main.py file
@@ -1082,31 +1082,39 @@ def reject_suggestion(
     """Reject a suggestion with reason"""
     reason = payload.get("reason")
     comment = payload.get("comment")
-    
+
     suggestion = db.query(models.Suggestion).filter(
         models.Suggestion.id == suggestion_id
     ).first()
-    
+
     if not suggestion:
         raise HTTPException(status_code=404, detail="Suggestion not found")
-    
+
+    # --- THE CRITICAL FIX: Ensure the string is lowercase ---
+    if reason:
+        reason = reason.lower()
+        # DEBUG LINE: Check the final string being used
+        print(f"DEBUG: Final lowercase reason being assigned to enum: {reason}")
+    # ---------------------------------------------------------
+
     suggestion.state = models.SuggestionState.REJECTED
+
+    # The Python Enum instantiation should now correctly use the lowercase string
     suggestion.rejection_reason = models.RejectionReason(reason) if reason else None
     suggestion.rejection_comment = comment
     suggestion.user_id = current_user.id
     suggestion.feedback_timestamp = datetime.utcnow()
     db.commit()
-    
+
     # Trigger ML training task
-    from worker.tasks import train_on_rejection
-    train_on_rejection.delay(suggestion_id, reason, current_user.id)
-    
+    train_on_rejection.delay(suggestion_id, reason, current_user.id) # <-- This should now work
+
+
     return {
         "message": "Suggestion rejected",
         "suggestion_id": suggestion_id,
         "state": "rejected"
     }
-
 
 # ============= WEBSOCKET NOTIFICATION ENDPOINT =============
 
