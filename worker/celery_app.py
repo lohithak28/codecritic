@@ -1,3 +1,4 @@
+# worker/celery_app.py
 from celery import Celery
 import os
 from dotenv import load_dotenv
@@ -16,3 +17,6 @@ celery_app.conf.task_serializer = "json"
 celery_app.conf.result_serializer = "json"
 celery_app.conf.accept_content = ["json"]
 celery_app.conf.timezone = "UTC"
+
+# ✅ Import tasks so Celery registers them
+import worker.tasks

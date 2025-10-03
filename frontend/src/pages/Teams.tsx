@@ -1,17 +1,55 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button } from '../components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-// @ts-ignore
-import { ArrowLeft, Plus, Users, Settings, MoreVertical, Mail, UserCheck, UserX, Clock, CheckCircle, XCircle, Code, GitBranch } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ArrowLeft, Plus, Users, Settings, MoreVertical, Mail, UserCheck, UserX, Clock, CheckCircle, XCircle, Code, GitBranch, BarChart3, Trash2 } from 'lucide-react';
+import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { useToast } from '@/hooks/use-toast';
 
 const Teams = () => {
-  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [memberCount, setMemberCount] = useState('1');
+  const [memberEmails, setMemberEmails] = useState(['']);
+  const [showAddMembers, setShowAddMembers] = useState(true); // Show modal by default
+  const [showAnalytics, setShowAnalytics] = useState<number | null>(null);
+  const [teamMembers, setTeamMembers] = useState([
+    {
+      id: 1,
+      name: 'John Doe',
+      email: 'john@company.com',
+      status: 'active',
+      accepted: 12,
+      rejected: 3,
+      timeSpent: '24.5h',
+      joinedAt: '2024-01-10'
+    },
+    {
+      id: 2,
+      name: 'Jane Smith',
+      email: 'jane@company.com',
+      status: 'active',
+      accepted: 18,
+      rejected: 2,
+      timeSpent: '31.2h',
+      joinedAt: '2024-01-08'
+    },
+    {
+      id: 3,
+      name: 'Mike Johnson',
+      email: 'mike@company.com',
+      status: 'pending',
+      accepted: 0,
+      rejected: 0,
+      timeSpent: '0h',
+      joinedAt: '2024-01-15'
+    }
+  ]);
   const { toast } = useToast();
+  
+  const teamLeadEmail = 'teamlead@company.com';
 
   const mockSubmissions = [
     {
@@ -71,14 +109,79 @@ const Teams = () => {
     }
   ];
 
-  const handleAddMember = () => {
-    if (!newMemberEmail.trim()) return;
-    
+  const handleMemberCountChange = (value: string) => {
+    setMemberCount(value);
+    const count = parseInt(value);
+    setMemberEmails(Array(count).fill(''));
+  };
+
+  const handleEmailChange = (index: number, email: string) => {
+    const newEmails = [...memberEmails];
+    newEmails[index] = email;
+    setMemberEmails(newEmails);
+  };
+
+  const handleSendInvitations = () => {
+    const validEmails = memberEmails.filter(email => email.trim());
+    if (validEmails.length === 0) return;
+    const nextId = teamMembers.length ? Math.max(...teamMembers.map(m => m.id)) + 1 : 1;
+    const newMembers = validEmails.map((email, i) => ({
+      id: nextId + i,
+      name: `Developer ${nextId + i}`,
+      email,
+      status: 'active',
+      accepted: Math.floor(Math.random() * 20) + 1,
+      rejected: Math.floor(Math.random() * 5),
+      timeSpent: (Math.random() * 40 + 5).toFixed(1) + 'h',
+      joinedAt: new Date().toISOString().slice(0, 10)
+    }));
+    setTeamMembers(prev => [...prev, ...newMembers]);
     toast({
-      title: "Invitation Sent",
-      description: `Team invitation sent to ${newMemberEmail}`,
+      title: "Invitations Sent",
+      description: `Team invitations sent to ${validEmails.length} members`,
     });
-    setNewMemberEmail('');
+    setMemberEmails(['']);
+    setMemberCount('1');
+    setShowAddMembers(false);
+  };
+  // Simulate acceptance for pending members
+  const handleAcceptMember = (memberId: number) => {
+    setTeamMembers(prev => prev.map(m => m.id === memberId ? {
+      ...m,
+      status: 'active',
+      accepted: Math.floor(Math.random() * 20) + 1,
+      rejected: Math.floor(Math.random() * 5),
+      timeSpent: (Math.random() * 40 + 5).toFixed(1) + 'h'
+    } : m));
+    toast({
+      title: "Member Accepted",
+      description: "Team member has accepted the invitation.",
+    });
+  };
+
+  const handleRemoveMember = (memberId: number) => {
+    setTeamMembers(prev => prev.filter(member => member.id !== memberId));
+    toast({
+      title: "Member Removed",
+      description: "Team member has been removed successfully",
+    });
+  };
+
+  const toggleAnalytics = (memberId: number) => {
+    setShowAnalytics(showAnalytics === memberId ? null : memberId);
+  };
+
+  const getAnalyticsData = (member: any) => {
+    return [
+      { name: 'Accepted', value: member.accepted, color: '#10b981' },
+      { name: 'Rejected', value: member.rejected, color: '#ef4444' }
+    ];
+  };
+
+  const getTimeData = (member: any) => {
+    return [
+      { name: 'Time Spent', hours: parseFloat(member.timeSpent.replace('h', '')) }
+    ];
   };
 
   const handleReviewSubmission = (id: number, action: 'accept' | 'reject') => {
@@ -95,7 +198,7 @@ const Teams = () => {
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-4">
             <Link to="/dashboard">
-              <Button variant={"outline" as any} size={"sm" as any}>
+              <Button variant="outline" size="sm">
                 <ArrowLeft className="w-4 h-4 mr-2" />
                 Back
               </Button>
@@ -104,6 +207,15 @@ const Teams = () => {
               <Users className="w-6 h-6 text-primary" />
               <h1 className="text-xl font-semibold">Team Lead Dashboard</h1>
             </div>
+          </div>
+          <div className="flex items-center space-x-4">
+            <div className="text-sm text-muted-foreground">
+              Team Lead: <span className="font-medium text-foreground">{teamLeadEmail}</span>
+            </div>
+            <Button onClick={() => setShowAddMembers(true)} size="sm">
+              <Plus className="w-4 h-4 mr-2" />
+              Add Members
+            </Button>
           </div>
         </div>
       </header>
@@ -114,184 +226,163 @@ const Teams = () => {
           <p className="text-muted-foreground">Review team submissions and manage member performance</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">
-          {/* Quick Stats */}
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-100 dark:bg-blue-900/20 rounded-lg">
-                  <Users className="w-5 h-5 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Team Members</p>
-                  <p className="text-2xl font-bold">8</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
 
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-green-100 dark:bg-green-900/20 rounded-lg">
-                  <CheckCircle className="w-5 h-5 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Accepted</p>
-                  <p className="text-2xl font-bold">127</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-red-100 dark:bg-red-900/20 rounded-lg">
-                  <XCircle className="w-5 h-5 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Rejected</p>
-                  <p className="text-2xl font-bold">23</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-yellow-100 dark:bg-yellow-900/20 rounded-lg">
-                  <Clock className="w-5 h-5 text-yellow-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Avg Time</p>
-                  <p className="text-2xl font-bold">2.8h</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Add Members */}
-          <div className="lg:col-span-1">
-            <Card>
+        {/* Add Members Modal */}
+        {showAddMembers && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-md">
               <CardHeader>
-                <CardTitle>Add Team Member</CardTitle>
-                <CardDescription>Invite new developers to your team</CardDescription>
+                <CardTitle>Add Team Members</CardTitle>
+                <CardDescription>Select number of members and enter their emails</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email Address</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="developer@company.com"
-                    value={newMemberEmail}
-                    onChange={(e) => setNewMemberEmail(e.target.value)}
-                  />
+                  <Label>Number of Members</Label>
+                  <Select value={memberCount} onValueChange={handleMemberCountChange}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => (
+                        <SelectItem key={num} value={num.toString()}>{num}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <Button onClick={handleAddMember} className="w-full">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Send Invitation
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card className="mt-6">
-              <CardHeader>
-                <CardTitle>Team Performance</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm">Overall Success Rate</span>
-                    <span className="font-bold text-green-600">84.7%</span>
-                  </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                    <div className="bg-green-600 h-2 rounded-full" style={{ width: '84.7%' }}></div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <p className="text-muted-foreground">This Month</p>
-                      <p className="font-semibold">150 submissions</p>
+                
+                <div className="space-y-3 max-h-64 overflow-y-auto">
+                  {memberEmails.map((email, index) => (
+                    <div key={index} className="space-y-1">
+                      <Label>Email {index + 1}</Label>
+                      <Input
+                        type="email"
+                        placeholder={`developer${index + 1}@company.com`}
+                        value={email}
+                        onChange={(e) => handleEmailChange(index, e.target.value)}
+                      />
                     </div>
-                    <div>
-                      <p className="text-muted-foreground">Active Members</p>
-                      <p className="font-semibold">6/8</p>
-                    </div>
-                  </div>
+                  ))}
+                </div>
+                
+                <div className="flex gap-2 pt-4">
+                  <Button onClick={handleSendInvitations} className="flex-1">
+                    Send Invitations
+                  </Button>
+                  <Button variant="outline" onClick={() => setShowAddMembers(false)}>
+                    Cancel
+                  </Button>
                 </div>
               </CardContent>
             </Card>
           </div>
+        )}
 
-          {/* Submissions Review */}
-          <div className="lg:col-span-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Code Submissions for Review</CardTitle>
-                <CardDescription>Review and approve team member code submissions</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4 max-h-96 overflow-y-auto">
-                  {mockSubmissions.map((submission) => (
-                    <div key={submission.id} className="border border-border rounded-lg p-4 hover:bg-muted/50 transition-colors">
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Code className="w-4 h-4 text-muted-foreground" />
-                            <h4 className="font-medium">{submission.title}</h4>
-                          </div>
-                          <p className="text-sm text-muted-foreground mb-2">by {submission.user}</p>
-                          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1">
-                              <GitBranch className="w-3 h-3" />
-                              {submission.language}
-                            </span>
-                            <span>{submission.linesOfCode} lines</span>
-                            <span>{submission.submittedAt}</span>
-                            <span>Time: {submission.timeSpent}</span>
-                          </div>
+        {/* Team Members List */}
+        <div className="space-y-6">
+          <div>
+            <h2 className="text-2xl font-bold text-foreground mb-2">Team Members</h2>
+            <p className="text-muted-foreground">Manage your team members and view their analytics</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {teamMembers.map((member) => (
+              <Card key={member.id} className="hover:shadow-md transition-shadow">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-lg">{member.name}</CardTitle>
+                      <p className="text-sm text-muted-foreground">{member.email}</p>
+                    </div>
+                    <Badge variant={member.status === 'active' ? 'default' : 'secondary'}>
+                      {member.status}
+                    </Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {/* All members are active, show analytics/remove immediately */}
+                  {showAnalytics === member.id && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="h-32">
+                          <h4 className="text-sm font-medium mb-2 text-center">Submissions</h4>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={getAnalyticsData(member)}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={20}
+                                outerRadius={40}
+                                dataKey="value"
+                              >
+                                {getAnalyticsData(member).map((entry, index) => (
+                                  <Cell key={`cell-${index}`} fill={entry.color} />
+                                ))}
+                              </Pie>
+                              <Tooltip />
+                            </PieChart>
+                          </ResponsiveContainer>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant={
-                            (submission.severity === 'critical' ? 'destructive' :
-                            submission.severity === 'high' ? 'destructive' :
-                            submission.severity === 'medium' ? 'secondary' : 'default') as any
-                          }>
-                            {submission.severity}
-                          </Badge>
-                          <Badge variant={
-                            (submission.status === 'accepted' ? 'default' :
-                            submission.status === 'rejected' ? 'destructive' : 'secondary') as any
-                          }>
-                            {submission.status}
-                          </Badge>
+                        <div className="h-32">
+                          <h4 className="text-sm font-medium mb-2 text-center">Time Spent</h4>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={getTimeData(member)}>
+                              <CartesianGrid strokeDasharray="3 3" />
+                              <XAxis dataKey="name" hide />
+                              <YAxis hide />
+                              <Tooltip />
+                              <Bar dataKey="hours" fill="#3b82f6" />
+                            </BarChart>
+                          </ResponsiveContainer>
                         </div>
                       </div>
-                      
-                      {submission.status === 'pending' && (
-                        <div className="flex gap-2 pt-2 border-t border-border">
-                          <Button size={"sm" as any} onClick={() => handleReviewSubmission(submission.id, 'accept')}>
-                            <CheckCircle className="w-4 h-4 mr-1" />
-                            Accept
-                          </Button>
-                          <Button size={"sm" as any} variant={"destructive" as any} onClick={() => handleReviewSubmission(submission.id, 'reject')}>
-                            <XCircle className="w-4 h-4 mr-1" />
-                            Reject
-                          </Button>
-                          <Button size={"sm" as any} variant={"outline" as any}>
-                            View Code
-                          </Button>
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
+                          <p className="font-semibold text-green-600">{member.accepted}</p>
+                          <p className="text-xs text-muted-foreground">Accepted</p>
                         </div>
-                      )}
+                        <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
+                          <p className="font-semibold text-red-600">{member.rejected}</p>
+                          <p className="text-xs text-muted-foreground">Rejected</p>
+                        </div>
+                      </div>
+                      <div className="text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
+                        <p className="font-semibold text-blue-600">{member.timeSpent}</p>
+                        <p className="text-xs text-muted-foreground">Time Spent</p>
+                      </div>
+                      <div className="text-center">
+                        <p className="text-xs text-muted-foreground">
+                          Success Rate: <span className="font-medium text-foreground">
+                            {Math.round((member.accepted / (member.accepted + member.rejected)) * 100)}%
+                          </span>
+                        </p>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+                  )}
+                  <div className="flex gap-2 pt-2">
+                    <Button 
+                      size="sm" 
+                      variant={showAnalytics === member.id ? "default" : "outline"} 
+                      className="flex-1"
+                      onClick={() => toggleAnalytics(member.id)}
+                    >
+                      <BarChart3 className="w-4 h-4 mr-1" />
+                      Analytics
+                    </Button>
+                    <Button 
+                      size="sm" 
+                      variant="destructive" 
+                      onClick={() => handleRemoveMember(member.id)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground text-center">
+                    Joined: {member.joinedAt}
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
       </main>

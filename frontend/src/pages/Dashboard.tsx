@@ -1,290 +1,715 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { MessageSquare, LogOut, Users, UserCircle, RefreshCw, Loader2, Check, X, Upload, FolderOpen, Github } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { useAuth } from '@/pages/AuthContext';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { LogOut, Users, ChevronDown, Plus, Clock, FileCode, FolderCode, Github, Check, X, Code, UserPlus, AlertCircle } from 'lucide-react';
 
+// API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
 
-// Mock auth context since we don't have the actual one
+const getAuthToken = () => localStorage.getItem('token');
 
-
-const Dashboard = () => {
-  const { user, token, logout, loading: authLoading } = useAuth();
-
-  const [projects, setProjects] = useState([]);
-  const [loadingProjects, setLoadingProjects] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  const [codeInput, setCodeInput] = useState('');
-  const [currentProjectId, setCurrentProjectId] = useState<number | ''>('');
-  const [currentBranch, setCurrentBranch] = useState('main');
-
-  const [sessionId, setSessionId] = useState(null);
-  const [sessions, setSessions] = useState([]);
-  const [messages, setMessages] = useState([]);
-  const [files, setFiles] = useState([]);
-  const [repoUrl, setRepoUrl] = useState('');
-
-  // Project creation state
-  const [isCreatingProject, setIsCreatingProject] = useState(false);
-  const [newProjectName, setNewProjectName] = useState('');
-  const [projectCreationError, setProjectCreationError] = useState('');
-  const [projectCreationSuccess, setProjectCreationSuccess] = useState('');
-
-  // File upload states
-  const [uploadType, setUploadType] = useState(''); // 'file', 'folder', 'repo'
-  const [selectedFiles, setSelectedFiles] = useState([]);
-  const [folderZip, setFolderZip] = useState(null);
-
-  const wsRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const folderInputRef = useRef(null);
+const authFetch = async (url, options = {} as RequestInit & { headers?: Record<string, string> }) => {
+  const token = getAuthToken();
+  const opts = { ...options };
+  let mergedHeaders = {
+    'Content-Type': 'application/json',
+    ...(token && { Authorization: `Bearer ${token}` })
+  };
+  if (options && typeof options.headers === 'object' && !Array.isArray(options.headers)) {
+    mergedHeaders = { ...mergedHeaders, ...options.headers };
+  }
+  opts.headers = mergedHeaders;
+  const response = await fetch(url, opts);
   
-  // Mock projects data for demonstration
-  useEffect(() => {
-    // Simulate loading projects
-    setTimeout(() => {
-      setProjects([
-        { id: 1, name: 'Sample Project', repo_url: '', created_at: '2024-01-01' },
-        { id: 2, name: 'Another Project', repo_url: 'https://github.com/user/repo', created_at: '2024-01-02' }
-      ]);
-      setCurrentProjectId(1);
-      setLoadingProjects(false);
-    }, 1000);
-  }, []);
-
-  // Mock sessions data
-  useEffect(() => {
-    if (currentProjectId) {
-      setSessions([
-        { id: 1, status: 'completed', created_at: '2024-01-01T10:00:00Z' },
-        { id: 2, status: 'pending', created_at: '2024-01-02T10:00:00Z' },
-        { id: 3, status: 'in_progress', created_at: '2024-01-03T10:00:00Z' }
-      ]);
-    }
-  }, [currentProjectId]);
-
-  // WebSocket connection simulation
-  const connectWebSocket = (session_id) => {
-    if (wsRef.current) wsRef.current.close();
-    
-    // Mock WebSocket connection
-    console.log(`Connecting to WebSocket for session ${session_id}`);
-    setSessionId(session_id);
-    
-    // Simulate receiving messages
-    setTimeout(() => {
-      setMessages([
-        {
-          id: 1,
-          line: 15,
-          message: "Consider using list comprehension for better performance",
-          severity: "warning",
-          state: null,
-          suggested_code: "[x for x in items if x.active]"
-        },
-        {
-          id: 2,
-          line: 23,
-          message: "This variable is declared but never used",
-          severity: "error",
-          state: null
-        }
-      ]);
-    }, 1500);
-  };
-
-  // Handle file selection
-  const handleFileSelect = (event) => {
-    const files = Array.from(event.target.files);
-    setSelectedFiles(files);
-    setUploadType('file');
-  };
-
-  // Handle folder upload (as zip)
-  const handleFolderSelect = (event) => {
-    const file = event.target.files[0];
-    if (file && file.name.endsWith('.zip')) {
-      setFolderZip(file);
-      setUploadType('folder');
-    } else {
-      setError('Please select a ZIP file for folder upload');
-    }
-  };
-
-  // Start review based on type
-  const startReview = async (type = 'text') => {
-    if (!currentProjectId || !currentBranch) {
-      setError('Please select project and branch');
-      return;
-    }
-    setSubmitting(true);
-    setError('');
-
-    try {
-      let mockSessionId;
-      
-      switch (type) {
-        case 'text':
-          if (!codeInput.trim()) {
-            setError('Please enter some code to review');
-            return;
-          }
-          console.log('Starting text review...', { code: codeInput, project_id: currentProjectId });
-          mockSessionId = Math.floor(Math.random() * 1000) + 100;
-          break;
-          
-        case 'file':
-          if (selectedFiles.length === 0) {
-            setError('Please select files to upload');
-            return;
-          }
-          console.log('Starting file review...', { files: selectedFiles.map(f => f.name) });
-          mockSessionId = Math.floor(Math.random() * 1000) + 200;
-          break;
-          
-        case 'folder':
-          if (!folderZip) {
-            setError('Please select a ZIP file');
-            return;
-          }
-          console.log('Starting folder review...', { zip: folderZip.name });
-          mockSessionId = Math.floor(Math.random() * 1000) + 300;
-          break;
-          
-        case 'repo':
-          if (!repoUrl.trim()) {
-            setError('Please enter a GitHub repository URL');
-            return;
-          }
-          console.log('Starting repo review...', { repo: repoUrl });
-          mockSessionId = Math.floor(Math.random() * 1000) + 400;
-          break;
-          
-        default:
-          setError('Invalid review type');
-          return;
-      }
-
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Connect to mock WebSocket
-      connectWebSocket(mockSessionId);
-      
-      // Add new session to list
-      const newSession = {
-        id: mockSessionId,
-        status: 'in_progress',
-        created_at: new Date().toISOString()
-      };
-      setSessions(prev => [newSession, ...prev]);
-      
-      // Clear inputs
-      setCodeInput('');
-      setSelectedFiles([]);
-      setFolderZip(null);
-      setRepoUrl('');
-      setUploadType('');
-      
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      if (folderInputRef.current) folderInputRef.current.value = '';
-      
-    } catch (err) {
-      console.error(err);
-      setError('Failed to start review. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Handle suggestion actions
-  const handleSuggestionAction = async (suggestionId, action) => {
-    try {
-      console.log(`${action} suggestion ${suggestionId}`);
-      
-      // Update local state
-      setMessages(prev =>
-        prev.map(m => (m.id === suggestionId ? { ...m, state: action } : m))
-      );
-      
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-    } catch (err) {
-      console.error(err);
-      setError('Failed to update suggestion');
-    }
-  };
-
-  // Create new project
-  const createProject = async () => {
-    if (!newProjectName.trim()) {
-      setProjectCreationError('Project name cannot be empty');
-      return;
-    }
-    
-    try {
-      console.log('Creating project:', newProjectName);
-      
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const newProject = {
-        id: Date.now(),
-        name: newProjectName,
-        repo_url: '',
-        created_at: new Date().toISOString()
-      };
-      
-      setProjects(prev => [...prev, newProject]);
-      setProjectCreationSuccess(`Project "${newProjectName}" created successfully!`);
-      setNewProjectName('');
-      setIsCreatingProject(false);
-      setProjectCreationError('');
-      
-      // Clear success message after 3 seconds
-      setTimeout(() => setProjectCreationSuccess(''), 3000);
-      
-    } catch (err) {
-      console.error(err);
-      setProjectCreationError('Failed to create project');
-    }
-  };
-
-  if (authLoading || loadingProjects) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-10 w-10 animate-spin text-indigo-600" />
-      </div>
-    );
+  if (response.status === 401) {
+    localStorage.removeItem('token');
+    window.location.href = '/login';
+    throw new Error('Unauthorized');
   }
 
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+    throw new Error(error.detail || 'Request failed');
+  }
+
+  return response.json();
+};
+
+// Rejection reasons
+const REJECTION_REASONS = [
+  { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
+  { value: 'not_applicable', label: 'Not Applicable' },
+  { value: 'prefer_current_code', label: 'Prefer Current Implementation' },
+  { value: 'style_preference', label: 'Style Preference' },
+  { value: 'performance_concern', label: 'Performance Concern' },
+  { value: 'readability_issue', label: 'Readability Issue' },
+  { value: 'context_missing', label: 'Missing Context' },
+  { value: 'false_positive', label: 'False Positive' },
+];
+
+// Toast notification component
+const Toast = ({ message, type = 'info', onClose }) => (
+  <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg ${
+    type === 'error' ? 'bg-red-500' : type === 'success' ? 'bg-green-500' : 'bg-blue-500'
+  } text-white z-50`}>
+    <div className="flex items-center gap-2">
+      <AlertCircle className="w-5 h-5" />
+      <span>{message}</span>
+      <button onClick={onClose} className="ml-4 text-white hover:text-gray-200">×</button>
+    </div>
+  </div>
+);
+
+// SessionList Component
+const SessionList = ({ sessions, activeSessionId, onSelectSession, onCreateSession }) => {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-violet-200 via-pink-100 to-fuchsia-100">
-      {/* Header */}
-      <header className="border-b-2 border-white bg-gradient-to-br from-violet-200 via-pink-100 to-fuchsia-100">
+    <div className="w-64 border-r border-gray-200 bg-white p-4 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Sessions</h2>
+        <Button size="sm" onClick={onCreateSession}>
+          <Plus className="w-4 h-4 mr-1" />
+          New
+        </Button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto space-y-2">
+        {sessions.length === 0 ? (
+          <p className="text-sm text-gray-500 text-center py-8">
+            No sessions yet. Create one to start reviewing code.
+          </p>
+        ) : (
+          sessions.map((session) => (
+            <Card
+              key={session.id}
+              className={`p-3 cursor-pointer transition-colors hover:bg-gray-50 ${
+                session.id === activeSessionId ? 'bg-blue-50 border-blue-500' : ''
+              }`}
+              onClick={() => onSelectSession(session.id)}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">
+                    Session {String(session.id).slice(0, 8)}
+                  </p>
+                  <div className="flex items-center gap-1 mt-1">
+                    <Clock className="w-3 h-3 text-gray-400" />
+                    <p className="text-xs text-gray-500">
+                      {new Date(session.created_at).toLocaleDateString()}
+                    </p>
+                  </div>
+                </div>
+                {session.is_active && (
+                  <div className="w-2 h-2 bg-green-500 rounded-full mt-1" />
+                )}
+              </div>
+            </Card>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ReviewSubmission Component
+const ReviewSubmission = ({ sessionId, onSubmit, isLoading }) => {
+  const [code, setCode] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [repoUrl, setRepoUrl] = useState('');
+  const [activeTab, setActiveTab] = useState('file');
+
+  const handleSubmit = async (type) => {
+    if (type === 'file' && !code.trim()) {
+      alert('Please paste your code');
+      return;
+    }
+    if (type === 'repo' && !repoUrl.trim()) {
+      alert('Please enter repository URL');
+      return;
+    }
+
+    const content = type === 'repo' ? repoUrl : code;
+    await onSubmit(type, content, { fileName });
+    
+    setCode('');
+    setFileName('');
+    setRepoUrl('');
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Submit Code for Review</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="file">
+              <FileCode className="w-4 h-4 mr-2" />
+              File
+            </TabsTrigger>
+            <TabsTrigger value="folder">
+              <FolderCode className="w-4 h-4 mr-2" />
+              Folder
+            </TabsTrigger>
+            <TabsTrigger value="repo">
+              <Github className="w-4 h-4 mr-2" />
+              Repository
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="file" className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="filename">File Name (optional)</Label>
+              <Input
+                id="filename"
+                placeholder="example.py"
+                value={fileName}
+                onChange={(e) => setFileName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="code">Code</Label>
+              <Textarea
+                id="code"
+                placeholder="Paste your code here..."
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="font-mono h-64 resize-none"
+              />
+            </div>
+            <Button 
+              onClick={() => handleSubmit('file')} 
+              className="w-full"
+              disabled={isLoading || !sessionId}
+            >
+              {isLoading ? 'Analyzing...' : 'Submit for Review'}
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="folder" className="space-y-4">
+            <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-md">
+              <p className="text-sm text-yellow-800">
+                Folder upload not yet implemented. Please use file or repository submission.
+              </p>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="repo" className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="repo-url">Repository URL</Label>
+              <Input
+                id="repo-url"
+                placeholder="https://github.com/username/repo"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
+              />
+            </div>
+            <Button 
+              onClick={() => handleSubmit('repo')} 
+              className="w-full"
+              disabled={isLoading || !sessionId}
+            >
+              {isLoading ? 'Analyzing...' : 'Submit for Review'}
+            </Button>
+          </TabsContent>
+        </Tabs>
+      </CardContent>
+    </Card>
+  );
+};
+
+// SuggestionCard Component
+const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
+  const [showRejectDropdown, setShowRejectDropdown] = useState(false);
+  const [selectedReason, setSelectedReason] = useState('');
+
+  const handleReject = () => {
+    if (selectedReason) {
+      onReject(suggestion.id, selectedReason);
+      setShowRejectDropdown(false);
+      setSelectedReason('');
+    }
+  };
+
+  return (
+    <Card>
+      <CardContent className="pt-6 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1 space-y-3">
+            <div className="flex items-center gap-2">
+              <Code className="w-4 h-4 text-gray-400" />
+              <span className="text-xs text-gray-500">
+                ID: {String(suggestion.id).slice(0, 8)}
+              </span>
+              {suggestion.line_number && (
+                <Badge variant="outline" className="text-xs">
+                  Line {suggestion.line_number}
+                </Badge>
+              )}
+              <Badge
+                variant={
+                  suggestion.state === 'accepted'
+                    ? 'default'
+                    : suggestion.state === 'rejected'
+                    ? 'destructive'
+                    : 'secondary'
+                }
+              >
+                {suggestion.state}
+              </Badge>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Suggestion:</p>
+              <p className="text-sm text-gray-600">{suggestion.message}</p>
+            </div>
+
+            {suggestion.original_code && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Original code:</p>
+                <pre className="p-3 bg-gray-100 rounded-md text-xs overflow-x-auto">
+                  <code>{suggestion.original_code}</code>
+                </pre>
+              </div>
+            )}
+
+            {suggestion.suggested_code && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Suggested code:</p>
+                <pre className="p-3 bg-green-50 rounded-md text-xs overflow-x-auto">
+                  <code>{suggestion.suggested_code}</code>
+                </pre>
+              </div>
+            )}
+
+            {suggestion.explanation && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">Explanation:</p>
+                <p className="text-sm text-gray-600">{suggestion.explanation}</p>
+              </div>
+            )}
+
+            {suggestion.state === 'rejected' && suggestion.rejection_reason && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-red-600">Rejection Reason:</p>
+                <p className="text-sm text-gray-600">
+                  {REJECTION_REASONS.find(r => r.value === suggestion.rejection_reason)?.label}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {suggestion.state === 'pending' && (
+          <div className="flex gap-2 pt-2">
+            {!showRejectDropdown ? (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => onAccept(suggestion.id)}
+                  className="flex-1"
+                >
+                  <Check className="w-4 h-4 mr-1" />
+                  Accept
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setShowRejectDropdown(true)}
+                  className="flex-1"
+                >
+                  <X className="w-4 h-4 mr-1" />
+                  Reject
+                </Button>
+              </>
+            ) : (
+              <div className="flex gap-2 w-full">
+                <Select value={selectedReason} onValueChange={setSelectedReason}>
+                  <SelectTrigger className="flex-1">
+                    <SelectValue placeholder="Select reason for rejection" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REJECTION_REASONS.map((reason) => (
+                      <SelectItem key={reason.value} value={reason.value}>
+                        {reason.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  onClick={handleReject}
+                  disabled={!selectedReason}
+                >
+                  Confirm
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setShowRejectDropdown(false);
+                    setSelectedReason('');
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
+
+// PeerReviewerDialog Component
+const PeerReviewerDialog = ({ sessionId, peerReviewers, onInvite, onRemove }) => {
+  const [email, setEmail] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const handleInvite = () => {
+    if (!email.trim() || !email.includes('@')) {
+      alert('Please enter a valid email');
+      return;
+    }
+    onInvite(email);
+    setEmail('');
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <UserPlus className="w-4 h-4 mr-2" />
+          Peer Reviewer
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Manage Peer Reviewers</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="email">Invite by Email</Label>
+            <div className="flex gap-2">
+              <Input
+                id="email"
+                type="email"
+                placeholder="colleague@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleInvite()}
+              />
+              <Button onClick={handleInvite}>Invite</Button>
+            </div>
+          </div>
+
+          {peerReviewers.length > 0 && (
+            <div className="space-y-2">
+              <Label>Current Peer Reviewers</Label>
+              <div className="space-y-2">
+                {peerReviewers.map((reviewer) => (
+                  <div
+                    key={reviewer.id}
+                    className="flex items-center justify-between p-2 border rounded-md"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm">{reviewer.email}</span>
+                      <Badge
+                        variant={reviewer.status === 'accepted' ? 'default' : 'secondary'}
+                      >
+                        {reviewer.status}
+                      </Badge>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onRemove(reviewer.id)}
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+// Main Dashboard Component
+const Dashboard = () => {
+  const [sessions, setSessions] = useState([]);
+  const [activeSessionId, setActiveSessionId] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
+  const [peerReviewers, setPeerReviewers] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [ws, setWs] = useState(null);
+
+  const showToast = (message, type = 'info') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  // Load user data
+  useEffect(() => {
+    loadCurrentUser();
+    loadSessions();
+  }, []);
+
+  // Setup WebSocket when session changes
+  useEffect(() => {
+    if (activeSessionId) {
+      loadSuggestions(activeSessionId);
+      loadPeerReviewers(activeSessionId);
+      setupWebSocket(activeSessionId);
+    }
+    return () => {
+      if (ws) ws.close();
+    };
+  }, [activeSessionId]);
+
+  const setupWebSocket = (sessionId) => {
+    try {
+      const token = getAuthToken();
+      const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
+      const websocket = new WebSocket(wsUrl);
+
+      websocket.onopen = () => {
+        console.log('WebSocket connected');
+      };
+
+      websocket.onmessage = (event) => {
+  const data = JSON.parse(event.data);
+  if (data.type === 'new_suggestion') {
+    const newSuggestion = {
+      id: data.file_id, // use file_id as unique ID
+      message: data.review_text, // human-readable merged review
+      state: 'pending'
+    };
+    setSuggestions(prev => [...prev, newSuggestion]);
+    showToast('New suggestion received!', 'success');
+  }
+};
+
+      
+
+      websocket.onerror = (error) => {
+        console.error('WebSocket error:', error);
+      };
+
+      setWs(websocket);
+    } catch (error) {
+      console.error('Failed to setup WebSocket:', error);
+    }
+  };
+
+  const loadCurrentUser = async () => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/users/me`);
+      setCurrentUser(data.user);
+    } catch (error) {
+      console.error('Failed to load user:', error);
+    }
+  };
+
+  const loadSessions = async () => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions`);
+      setSessions(data.sessions || []);
+      if (data.sessions && data.sessions.length > 0 && !activeSessionId) {
+        setActiveSessionId(data.sessions[0].id);
+      }
+    } catch (error) {
+      console.error('Failed to load sessions:', error);
+      showToast('Failed to load sessions', 'error');
+    }
+  };
+
+  const loadSuggestions = async (sessionId) => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions`);
+      setSuggestions(data || []);
+    } catch (error) {
+      console.error('Failed to load suggestions:', error);
+    }
+  };
+
+  const loadPeerReviewers = async (sessionId) => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/peers`);
+      setPeerReviewers(data.peers || []);
+    } catch (error) {
+      console.error('Failed to load peer reviewers:', error);
+    }
+  };
+
+  const handleCreateSession = async () => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions/create`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      
+      await loadSessions();
+      setActiveSessionId(data.id);
+      showToast('New session created', 'success');
+    } catch (error) {
+      console.error('Failed to create session:', error);
+      showToast('Failed to create session', 'error');
+    }
+  };
+
+  const handleSelectSession = (sessionId) => {
+    setActiveSessionId(sessionId);
+  };
+
+  const handleReviewSubmit = async (type, content, metadata) => {
+    if (!activeSessionId) {
+      showToast('Please create a session first', 'error');
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      await authFetch(`${API_BASE_URL}/reviews/submit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          session_id: activeSessionId,
+          type,
+          content,
+          metadata,
+        }),
+      });
+
+      showToast('Code submitted for review!', 'success');
+    } catch (error) {
+      console.error('Review submission failed:', error);
+      showToast(error.message || 'Review failed', 'error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAcceptSuggestion = async (suggestionId) => {
+    try {
+      await authFetch(`${API_BASE_URL}/suggestions/${suggestionId}/accept`, {
+        method: 'POST',
+      });
+
+      setSuggestions(prev =>
+        prev.map(s => s.id === suggestionId ? { ...s, state: 'accepted' } : s)
+      );
+      showToast('Suggestion accepted', 'success');
+    } catch (error) {
+      console.error('Failed to accept suggestion:', error);
+      showToast('Failed to accept suggestion', 'error');
+    }
+  };
+
+  const handleRejectSuggestion = async (suggestionId, reason) => {
+    try {
+      await authFetch(`${API_BASE_URL}/suggestions/${suggestionId}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+
+      setSuggestions(prev =>
+        prev.map(s =>
+          s.id === suggestionId
+            ? { ...s, state: 'rejected', rejection_reason: reason }
+            : s
+        )
+      );
+      showToast('Suggestion rejected', 'success');
+    } catch (error) {
+      console.error('Failed to reject suggestion:', error);
+      showToast('Failed to reject suggestion', 'error');
+    }
+  };
+
+  const handleInvitePeer = async (email) => {
+    try {
+      await authFetch(`${API_BASE_URL}/sessions/${activeSessionId}/peers/invite`, {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+
+      await loadPeerReviewers(activeSessionId);
+      showToast(`Invited ${email}`, 'success');
+    } catch (error) {
+      console.error('Failed to invite peer:', error);
+      showToast(error.message || 'Failed to invite peer', 'error');
+    }
+  };
+
+  const handleRemovePeer = async (peerId) => {
+    try {
+      await authFetch(`${API_BASE_URL}/sessions/${activeSessionId}/peers/${peerId}`, {
+        method: 'DELETE',
+      });
+
+      await loadPeerReviewers(activeSessionId);
+      showToast('Peer reviewer removed', 'success');
+    } catch (error) {
+      console.error('Failed to remove peer:', error);
+      showToast('Failed to remove peer', 'error');
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    window.location.href = '/login';
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      {toast && (
+        <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
+      )}
+
+      <header className="border-b border-gray-200 bg-white">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
               <span className="text-white font-bold text-sm">CC</span>
             </div>
             <h1 className="text-xl font-semibold">CodeCritic</h1>
           </div>
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-2 bg-blue-400/20 px-3 py-1.5 rounded-lg shadow text-blue-900">
-              <UserCircle className="w-5 h-5 text-blue-800/90" />
-              <span className="text-xs font-mono">{user?.email || 'user@example.com'}</span>
-            </div>
-            <Button className="bg-violet-100 hover:bg-violet-200 text-violet-700 border-0" size="sm">
-              <Users className="w-4 h-4 mr-2" />
-              Team Management
-            </Button>
-            <Button className="bg-violet-100 hover:bg-violet-200 text-violet-700 border-0" size="sm" onClick={logout}>
+
+          <div className="flex items-center gap-2">
+            {activeSessionId && (
+              <PeerReviewerDialog
+                sessionId={activeSessionId}
+                peerReviewers={peerReviewers}
+                onInvite={handleInvitePeer}
+                onRemove={handleRemovePeer}
+              />
+            )}
+
+            <Button variant="outline" size="sm" onClick={handleLogout}>
               <LogOut className="w-4 h-4 mr-2" />
               Logout
             </Button>
@@ -292,305 +717,46 @@ const Dashboard = () => {
         </div>
       </header>
 
-      <div className="flex flex-1 min-h-0">
-        {/* Sidebar */}
-        <aside className="hidden md:flex flex-col w-64 bg-transparent border-r border-violet-100 py-6 px-4 min-h-full shadow-lg space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold text-violet-700">Projects</h2>
-            <select
-              value={currentProjectId}
-              onChange={(e) => setCurrentProjectId(Number(e.target.value))}
-              className="w-full p-2 mt-2 rounded-md border text-sm"
-            >
-              <option value="">Select a project</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-            <Button size="sm" className="mt-2 w-full" onClick={() => setIsCreatingProject(!isCreatingProject)}>
-              + Create Project
-            </Button>
-            {isCreatingProject && (
-              <div className="mt-2 space-y-2">
-                <Input
-                  placeholder="Project Name"
-                  value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
+      <div className="flex-1 flex">
+        <SessionList
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSelectSession={handleSelectSession}
+          onCreateSession={handleCreateSession}
+        />
+
+        <main className="flex-1 overflow-y-auto">
+          <div className="container mx-auto px-4 py-8 max-w-4xl">
+            {activeSessionId ? (
+              <div className="space-y-6">
+                <ReviewSubmission
+                  sessionId={activeSessionId}
+                  onSubmit={handleReviewSubmit}
+                  isLoading={isLoading}
                 />
-                <Button size="sm" onClick={createProject}>
-                  Create
-                </Button>
-                {projectCreationError && <div className="text-red-600 text-sm">{projectCreationError}</div>}
-                {projectCreationSuccess && <div className="text-green-600 text-sm">{projectCreationSuccess}</div>}
+
+                {suggestions.length > 0 && (
+                  <div className="space-y-4">
+                    <h3 className="text-lg font-semibold">
+                      Suggestions ({suggestions.length})
+                    </h3>
+                    {suggestions.map((suggestion) => (
+                      <SuggestionCard
+                        key={suggestion.id}
+                        suggestion={suggestion}
+                        onAccept={handleAcceptSuggestion}
+                        onReject={handleRejectSuggestion}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-center h-full">
+                <p className="text-gray-500">Create a session to start reviewing code</p>
               </div>
             )}
           </div>
-
-          <div>
-            <h2 className="text-lg font-semibold text-violet-700">Sessions</h2>
-            <div className="flex flex-col mt-2 space-y-2 max-h-64 overflow-y-auto">
-              {sessions.map((s) => (
-                <Button
-                  key={s.id}
-                  size="sm"
-                  variant={s.id === sessionId ? 'default' : 'outline'}
-                  onClick={() => connectWebSocket(s.id)}
-                  className="text-left justify-start"
-                >
-                  <div>
-                    <div className="font-medium">{s.status}</div>
-                    <div className="text-xs opacity-70">{new Date(s.created_at).toLocaleDateString()}</div>
-                  </div>
-                </Button>
-              ))}
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content */}
-        <main className="flex-1 container mx-auto px-4 py-8 bg-transparent space-y-6">
-          {error && (
-            <Alert className="mb-4 border-red-200 bg-red-50">
-              <AlertDescription className="text-red-700">
-                {error}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {/* Code Submission */}
-          <Card className="bg-white/50 backdrop-blur-sm border-0 shadow-lg">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-5 h-5" />
-                Code Submission
-              </div>
-              <div className="flex gap-2 items-center">
-                <Input
-                  type="text"
-                  placeholder="Branch"
-                  className="w-24 text-sm"
-                  value={currentBranch}
-                  onChange={(e) => setCurrentBranch(e.target.value)}
-                />
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-              {/* Upload Options */}
-              <div className="flex flex-wrap gap-2 mb-4">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={submitting}
-                >
-                  <Upload className="w-4 h-4 mr-2" />
-                  Upload Files
-                </Button>
-                
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => folderInputRef.current?.click()}
-                  disabled={submitting}
-                >
-                  <FolderOpen className="w-4 h-4 mr-2" />
-                  Upload Folder (ZIP)
-                </Button>
-                
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setUploadType('repo')}
-                  disabled={submitting}
-                >
-                  <Github className="w-4 h-4 mr-2" />
-                  GitHub Repo
-                </Button>
-              </div>
-
-              {/* Hidden file inputs */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                onChange={handleFileSelect}
-                style={{ display: 'none' }}
-              />
-              <input
-                ref={folderInputRef}
-                type="file"
-                accept=".zip"
-                onChange={handleFolderSelect}
-                style={{ display: 'none' }}
-              />
-
-              {/* Selected files display */}
-              {selectedFiles.length > 0 && (
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-md">
-                  <h4 className="font-medium text-sm mb-2">Selected Files:</h4>
-                  <ul className="text-xs space-y-1">
-                    {selectedFiles.map((file, idx) => (
-                      <li key={idx}>{file.name} ({(file.size / 1024).toFixed(1)} KB)</li>
-                    ))}
-                  </ul>
-                  <Button 
-                    size="sm" 
-                    className="mt-2" 
-                    onClick={() => startReview('file')} 
-                    disabled={submitting}
-                  >
-                    {submitting ? <RefreshCw className="h-4 w-4 animate-spin mr-2" /> : 'Start File Review'}
-                  </Button>
-                </div>
-              )}
-
-              {/* Folder ZIP display */}
-              {folderZip && (
-                <div className="p-3 bg-green-50 border border-green-200 rounded-md">
-                  <h4 className="font-medium text-sm mb-2">Selected Folder:</h4>
-                  <p className="text-xs">{folderZip.name} ({(folderZip.size / 1024).toFixed(1)} KB)</p>
-                  <Button 
-                    size="sm" 
-                    className="mt-2" 
-                    onClick={() => startReview('folder')} 
-                    disabled={submitting}
-                  >
-                    {submitting ? <RefreshCw className="h-4 w-4 animate-spin mr-2" /> : 'Start Folder Review'}
-                  </Button>
-                </div>
-              )}
-
-              {/* GitHub repo input */}
-              {uploadType === 'repo' && (
-                <div className="p-3 bg-purple-50 border border-purple-200 rounded-md">
-                  <h4 className="font-medium text-sm mb-2">GitHub Repository:</h4>
-                  <Input
-                    type="text"
-                    placeholder="https://github.com/username/repository"
-                    className="mb-2"
-                    value={repoUrl}
-                    onChange={(e) => setRepoUrl(e.target.value)}
-                  />
-                  <div className="flex gap-2">
-                    <Button 
-                      size="sm" 
-                      onClick={() => startReview('repo')} 
-                      disabled={submitting}
-                    >
-                      {submitting ? <RefreshCw className="h-4 w-4 animate-spin mr-2" /> : 'Start Repo Review'}
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => {
-                        setUploadType('');
-                        setRepoUrl('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Code text input */}
-              <div className="space-y-2">
-                <label htmlFor="code-input" className="text-sm font-medium">
-                  Or paste your code here
-                </label>
-                <textarea
-                  id="code-input"
-                  placeholder="// Paste your code here for review..."
-                  className="w-full h-64 p-3 border border-gray-300 rounded-md bg-white/50 backdrop-blur-sm font-mono text-sm resize-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value)}
-                />
-              </div>
-              
-              <div className="flex justify-end">
-                <Button 
-                  size="sm" 
-                  className="px-6" 
-                  onClick={() => startReview('text')} 
-                  disabled={submitting || !codeInput.trim()}
-                >
-                  {submitting ? <RefreshCw className="h-4 w-4 animate-spin mr-2" /> : 'Submit for Review'}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Live Messages / Suggestions */}
-          {sessionId && (
-            <Card className="bg-white/50 backdrop-blur-sm shadow-lg">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="w-5 h-5" />
-                  Live Suggestions (Session {sessionId})
-                </div>
-              </CardHeader>
-              <CardContent className="max-h-64 overflow-y-auto space-y-2">
-                {messages.length === 0 ? (
-                  <div className="text-center py-8 text-gray-500">
-                    <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
-                    Analyzing code and generating suggestions...
-                  </div>
-                ) : (
-                  messages.map((msg, idx) => (
-                    <div key={idx} className="p-3 border rounded-md bg-white/70 flex justify-between items-start">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-medium">Line {msg.line || '-'}</span>
-                          <span className={`text-xs px-2 py-1 rounded ${
-                            msg.severity === 'error' ? 'bg-red-100 text-red-700' :
-                            msg.severity === 'warning' ? 'bg-yellow-100 text-yellow-700' :
-                            'bg-blue-100 text-blue-700'
-                          }`}>
-                            {msg.severity}
-                          </span>
-                          {msg.state && (
-                            <span className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600">
-                              {msg.state}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-gray-700 mb-2">{msg.message}</p>
-                        {msg.suggested_code && (
-                          <div className="bg-gray-50 p-2 rounded text-xs font-mono">
-                            <div className="text-gray-600 mb-1">Suggested:</div>
-                            <code>{msg.suggested_code}</code>
-                          </div>
-                        )}
-                      </div>
-                      {!msg.state && (
-                        <div className="flex gap-2 ml-4">
-                          <Button 
-                            size="sm"
-                            variant="outline"
-                            className="text-green-600 hover:bg-green-50 border-green-300"
-                            onClick={() => handleSuggestionAction(msg.id, 'accepted')}
-                          >
-                            <Check className="h-3 w-3" />
-                          </Button>
-                          <Button 
-                            size="sm"
-                            variant="outline" 
-                            className="text-red-600 hover:bg-red-50 border-red-300"
-                            onClick={() => handleSuggestionAction(msg.id, 'rejected')}
-                          >
-                            <X className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          )}
         </main>
       </div>
     </div>

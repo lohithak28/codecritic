@@ -1,66 +1,154 @@
-import asyncio
-from typing import Dict, Any
-
-from .celery_app import celery_app
-from app import crud, notify, models
-from app.database import SessionLocal
-from app.gemini_client import get_code_review as gemini_get_code_review
-from app.code_analysis import perform_static_analysis  # <-- Import the new module
+# worker/tasks.py
+from celery import Celery
+import os
+from dotenv import load_dotenv
 import requests
-import json
 
-@celery_app.task(name="worker.tasks.process_review_task", bind=True)
+load_dotenv()
+
+# Configure Celery
+celery_app = Celery(
+    'codecritic_worker',
+    broker=os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0'),
+    backend=os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
+)
+
+celery_app.conf.update(
+    task_serializer='json',
+    accept_content=['json'],
+    result_serializer='json',
+    timezone='UTC',
+    enable_utc=True,
+)
+
+API_BASE_URL = os.getenv('API_BASE_URL', 'http://localhost:8000')
+
+@celery_app.task(name='process_review_task', bind=True)
 def process_review_task(self, session_id: int):
+    """
+    Background task to process code review
+    Creates actual suggestion records in the database
+    """
+    from app.database import SessionLocal
+    from app import crud, models
+    from app.services.review_service import review_submission
+
     db = SessionLocal()
+
     try:
-        session = db.query(models.ReviewSession).filter_by(id=session_id).first()
+        print(f"\n{'='*60}")
+        print(f"📋 Processing Review Session: {session_id}")
+        print(f"{'='*60}\n")
+
+        # Get session
+        session = db.query(models.ReviewSession).filter(
+            models.ReviewSession.id == session_id
+        ).first()
         if not session:
-            print(f"Session with ID {session_id} not found.")
-            return
+            print(f"❌ Session {session_id} not found")
+            return {'error': 'Session not found'}
 
-        print(f"Processing review for session {session_id}")
+        # Feedback patterns
+        user_feedback_patterns = crud.get_user_feedback_patterns(db, session.initiator_id)
+        submissions = crud.get_session_submissions(db, session_id)
 
-        all_suggestions = []
-        for file_blob in session.files:
-            print(f"  - Reviewing file: {file_blob.path}")
-            
-            # 1. Get suggestions from Gemini
-            try:
-                gemini_suggestions = gemini_get_code_review(file_blob.content, file_blob.language)
-                for s in gemini_suggestions:
-                    s["tool"] = "gemini"
-                all_suggestions.extend(gemini_suggestions)
-            except Exception as e:
-                print(f"  - Error calling Gemini for file {file_blob.path}: {e}")
-            
-            # 2. Get suggestions from Pylint and AST
-            try:
-                static_suggestions = perform_static_analysis(file_blob.content, file_blob.language)
-                all_suggestions.extend(static_suggestions)
-            except Exception as e:
-                print(f"  - Error performing static analysis for file {file_blob.path}: {e}")
+        if not submissions:
+            print(f"⚠️  No submissions found")
+            return {'error': 'No submissions found'}
 
-            print(f"  - Generated {len(gemini_suggestions) if 'gemini_suggestions' in locals() else 0} Gemini suggestions.")
-            print(f"  - Generated {len(static_suggestions) if 'static_suggestions' in locals() else 0} static analysis suggestions.")
+        all_reviews_sent = 0
 
-        if all_suggestions:
-            # Add file_id to all suggestions before bulk creation
-            for suggestion in all_suggestions:
-                suggestion["file_id"] = file_blob.id
+        for submission in submissions:
+            print(f"\n📦 Processing submission {submission.id} ({submission.submission_type})")
 
-            inserted_suggestions = crud.bulk_create_suggestions(db, all_suggestions)
-            print(f"  - Stored {len(inserted_suggestions)} combined suggestions.")
-        else:
-            print("  - No suggestions generated from any tool.")
-        
-        # Notify the frontend via WebSocket. The notify manager handles async internally.
-        requests.post(
-            f"http://localhost:8000/api/worker/notify",
-            json={"session_id": session_id, "suggestions": [s for s in all_suggestions if s.get('tool')]}
-        )
-        print(f"Finished processing session {session_id}. Notification sent.")
+            files = db.query(models.FileBlob).filter(
+                models.FileBlob.submission_id == submission.id
+            ).all()
+
+            for file_blob in files:
+                print(f"   📄 Reviewing file: {file_blob.path}")
+
+                # Skip empty files
+                if not file_blob.content or not file_blob.content.strip():
+                    print(f"   ⚠️  Skipping empty file")
+                    continue
+
+                # Prepare data
+                submission_data = {
+                    'type': 'snippet',
+                    'content': file_blob.content,
+                    'language': file_blob.language
+                }
+
+                # Get unified review string
+                review_text = review_submission(submission_data, user_feedback_patterns)
+
+                # Save review_result
+                crud.create_review_result(
+                    db,
+                    session_id=session_id,
+                    submission_id=submission.id,
+                    file_id=file_blob.id,
+                    suggestions={},
+                    review_text=review_text
+                )
+
+                # CREATE ACTUAL SUGGESTION IN DATABASE
+                suggestion = models.Suggestion(
+                    file_id=file_blob.id,
+                    submission_id=submission.id,
+                    session_id=session_id,
+                    line_number=1,
+                    message=review_text,
+                    severity="info",
+                    state=models.SuggestionState.PENDING
+                )
+                db.add(suggestion)
+                db.commit()
+                db.refresh(suggestion)
+
+                all_reviews_sent += 1
+
+                # Notify via WebSocket
+                try:
+                    notify_payload = {
+                        'session_id': session_id,
+                        'suggestion': {
+                            'id': suggestion.id,
+                            'message': review_text,
+                            'severity': 'info',
+                            'state': 'pending',
+                            'line_number': 1,
+                            'file_id': file_blob.id
+                        }
+                    }
+                    requests.post(
+                        f'{API_BASE_URL}/api/worker/notify-suggestion',
+                        json=notify_payload,
+                        timeout=2
+                    )
+                except Exception as e:
+                    print(f"⚠️ Failed to notify WebSocket: {e}")
+
+        # Mark session as completed
+        session.status = models.SessionStatus.COMPLETED
+        db.commit()
+
+        print(f"\n✅ Review completed. Total files reviewed: {all_reviews_sent}")
+        print(f"{'='*60}\n")
+        return {'status': 'completed', 'session_id': session_id, 'files_reviewed': all_reviews_sent}
 
     except Exception as e:
-        print(f"An error occurred in Celery task for session {session_id}: {e}")
+        print(f"\n❌ Error processing session {session_id}: {e}")
+        import traceback
+        traceback.print_exc()
+        try:
+            if 'session' in locals() and session:
+                session.status = models.SessionStatus.FAILED
+                db.commit()
+        except:
+            pass
+        return {'error': str(e), 'session_id': session_id}
+
     finally:
         db.close()

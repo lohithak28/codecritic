@@ -5,6 +5,24 @@ from sqlalchemy import pool
 
 from alembic import context
 
+# --- START REQUIRED CHANGES ---
+import os
+import sys
+
+# Add the project directory to the path so we can import modules
+# The root of the backend is two directories up from the env.py file
+# Assumes env.py is in app/alembic/
+sys.path.insert(0, os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..')))
+
+# Import your Base object (where all models are registered)
+# ASSUMPTION: Base is defined in app/database.py
+from app.database import Base 
+
+# Import the models module to ensure all your classes are registered with Base.metadata
+from app import models 
+# --- END REQUIRED CHANGES ---
+
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
@@ -16,9 +34,8 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-target_metadata = None
+# Set the target_metadata to your Base.metadata object
+target_metadata = Base.metadata 
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -31,7 +48,7 @@ def run_migrations_offline() -> None:
 
     This configures the context with just a URL
     and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
+    here as well. By skipping the Engine creation
     we don't even need a DBAPI to be available.
 
     Calls to context.execute() here emit the given string to the
