@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { LogOut, Plus, Clock, Check, X, Code, UserPlus, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import ReviewMetrics from './ReviewMetrics';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
@@ -374,6 +375,7 @@ const Dashboard = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [toast, setToast] = useState(null);
   const [ws, setWs] = useState(null);
+  const [activeTab, setActiveTab] = useState<'sessions' | 'metrics'>('sessions');
 
   const showToast = (message, type = 'info') => {
     setToast({ message, type });
@@ -630,34 +632,74 @@ const Dashboard = () => {
         />
 
         <main className="flex-1 overflow-y-auto">
-          <div className="container mx-auto px-4 py-8 max-w-4xl">
-            {activeSessionId ? (
-              <div className="space-y-6">
-                <ReviewSubmission sessionId={activeSessionId} />
+  <div className="container mx-auto px-4 py-8 max-w-6xl">
+    {/* Tab Navigation */}
+    <div className="flex gap-4 mb-6 border-b">
+      <button
+        onClick={() => setActiveTab('sessions')}
+        className={`pb-2 px-4 font-medium ${
+          activeTab === 'sessions' 
+            ? 'border-b-2 border-blue-600 text-blue-600' 
+            : 'text-gray-600 hover:text-gray-900'
+        }`}
+      >
+        Sessions
+      </button>
+      <button
+        onClick={() => setActiveTab('metrics')}
+        className={`pb-2 px-4 font-medium ${
+          activeTab === 'metrics' 
+            ? 'border-b-2 border-blue-600 text-blue-600' 
+            : 'text-gray-600 hover:text-gray-900'
+        }`}
+      >
+        Metrics
+      </button>
+    </div>
 
-                {suggestions.length > 0 && (
-                  <div className="space-y-4">
-                    <h3 className="text-lg font-semibold">
-                      Suggestions ({suggestions.length})
-                    </h3>
-                    {suggestions.map((suggestion) => (
-                      <SuggestionCard
-                        key={suggestion.id}
-                        suggestion={suggestion}
-                        onAccept={handleAcceptSuggestion}
-                        onReject={handleRejectSuggestion}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center h-full">
-                <p className="text-gray-500">Create a session to start reviewing code</p>
+    {/* Content - Sessions Tab */}
+    {activeTab === 'sessions' && (
+      <div className="max-w-4xl mx-auto">
+        {activeSessionId ? (
+          <div className="space-y-6">
+            <ReviewSubmission sessionId={activeSessionId} />
+            
+            {suggestions.length > 0 && (
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold">
+                  Suggestions ({suggestions.length})
+                </h3>
+                {suggestions.map((suggestion) => (
+                  <SuggestionCard
+                    key={suggestion.id}
+                    suggestion={suggestion}
+                    onAccept={handleAcceptSuggestion}
+                    onReject={handleRejectSuggestion}
+                  />
+                ))}
               </div>
             )}
           </div>
-        </main>
+        ) : (
+          <div className="flex items-center justify-center h-full">
+            <p className="text-gray-500">Create a session to start reviewing code</p>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* Content - Metrics Tab */}
+    {activeTab === 'metrics' && (
+      activeSessionId ? (
+        <ReviewMetrics sessionId={activeSessionId} />
+      ) : (
+        <div className="flex items-center justify-center h-full">
+          <p className="text-gray-500">Select a session to view metrics</p>
+        </div>
+      )
+    )}
+  </div>
+</main>
       </div>
     </div>
   );

@@ -174,6 +174,9 @@ export const sessionAPI = {
   getSessionCode: async (sessionId: number) => {
   return authFetch(`${API_BASE_URL}/sessions/${sessionId}/code`);
   },
+  getMetrics: async (sessionId: number) => {
+  return authFetch(`${API_BASE_URL}/sessions/${sessionId}/metrics`);
+}
 };
 
 
