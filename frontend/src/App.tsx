@@ -1,3 +1,4 @@
+import SubmitCode from "./pages/SubmitCode";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -14,6 +15,7 @@ import Analytics from "./pages/Analytics.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import LoginSuccess from "./pages/LoginSuccess.jsx";
 import { AuthProvider } from "./pages/AuthContext.jsx";
+import ReviewsHistory from "./pages/ReviewsHistory";
 
 const queryClient = new QueryClient();
 
@@ -27,16 +29,19 @@ const App = () => (
         {/* AuthProvider is now inside BrowserRouter to correctly use hooks like useNavigate */}
         <AuthProvider>
           <Routes>
+            <Route path="/reviews-history" element={<ReviewsHistory />} />
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/review" element={<CodeReview />} />
+            <Route path="/review/:sessionId" element={<CodeReview />} />  {/* ADD THIS LINE */}
             <Route path="/teams" element={<Teams />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/login-success" element={<LoginSuccess />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+            <Route path="/submit" element={<SubmitCode />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </AuthProvider>

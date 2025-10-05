@@ -1,18 +1,60 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-// @ts-ignore
-import { ArrowLeft, Upload, Github, Folder, Code, Send, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { ArrowLeft, Upload, Github, Folder, Code, Send, ThumbsUp, ThumbsDown, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { sessionAPI, submissionAPI, suggestionAPI, APIError } from '../services/api';
+
+interface Suggestion {
+  id: number;
+  line_number: number;
+  message: string;
+  severity: string;
+  suggested_code?: string;
+  original_code?: string;
+  explanation?: string;
+  state: string;
+}
 
 const CodeReview = () => {
+  const { sessionId } = useParams();
   const [code, setCode] = useState('');
-  const [review, setReview] = useState<any>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [activeSession, setActiveSession] = useState<number | null>(
+    sessionId ? parseInt(sessionId) : null
+  );
+  const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
+
+  // Create session on mount if no sessionId from URL
+  useEffect(() => {
+    if (!activeSession) {
+      createNewSession();
+    } else {
+      // If we have a session ID from URL, fetch its suggestions
+      fetchSuggestions();
+    }
+  }, []);
+
+  const createNewSession = async () => {
+    try {
+      const response = await sessionAPI.createSession();
+      setActiveSession(response.id);
+    } catch (err) {
+      if (err instanceof APIError) {
+        setError(err.detail);
+        toast({
+          title: "Session Error",
+          description: err.detail,
+          variant: "destructive",
+        });
+      }
+    }
+  };
 
   const handleSubmit = async () => {
     if (!code.trim()) {
@@ -24,56 +66,155 @@ const CodeReview = () => {
       return;
     }
 
-    setIsLoading(true);
-    
-    // Mock AI review response
-    setTimeout(() => {
-      setReview({
-        severity: 'Medium',
-        issues: [
-          {
-            line: 5,
-            type: 'Code Quality',
-            message: 'Consider using more descriptive variable names',
-            suggestion: 'Rename "x" to "userInput" for better readability'
-          },
-          {
-            line: 12,
-            type: 'Performance',
-            message: 'This loop could be optimized',
-            suggestion: 'Use Array.map() instead of for loop for better performance'
-          },
-          {
-            line: 18,
-            type: 'Security',
-            message: 'Potential XSS vulnerability',
-            suggestion: 'Sanitize user input before rendering'
-          }
-        ],
-        score: 7.5,
-        timeSpent: '2.3 seconds'
+    if (!activeSession) {
+      toast({
+        title: "No Active Session",
+        description: "Creating a new session...",
       });
+      await createNewSession();
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    setSuggestions([]);
+
+    try {
+      // Submit code for review using submissionAPI
+      const response = await submissionAPI.submitSnippet({
+        code: code,
+        language: 'python',
+        filename: 'code.py',
+        project_id: 1
+      });
+
+      toast({
+        title: "Code Submitted",
+        description: "Your code is being reviewed. Suggestions will appear shortly.",
+      });
+
+      // Update to the new session ID
+      setActiveSession(response.session_id);
+
+      // Poll for suggestions
+      setTimeout(() => fetchSuggestions(), 3000);
+
+    } catch (err) {
       setIsLoading(false);
-    }, 2000);
+      
+      if (err instanceof APIError) {
+        setError(err.detail);
+        toast({
+          title: "Submission Failed",
+          description: err.detail,
+          variant: "destructive",
+        });
+      } else {
+        setError("An unexpected error occurred");
+        toast({
+          title: "Submission Failed",
+          description: "An unexpected error occurred. Please try again.",
+          variant: "destructive",
+        });
+      }
+    }
   };
 
-  const handleAcceptSuggestion = (index: number) => {
-    toast({
-      title: "Suggestion Accepted",
-      description: "The suggestion has been accepted and logged",
-    });
+  const fetchSuggestions = async () => {
+    if (!activeSession) return;
+
+    try {
+      const response = await sessionAPI.getSuggestions(activeSession);
+      setSuggestions(response);
+      setIsLoading(false);
+
+      if (response.length === 0) {
+        toast({
+          title: "Review Complete",
+          description: "No issues found in your code!",
+        });
+      } else {
+        toast({
+          title: "Review Complete",
+          description: `Found ${response.length} suggestion(s)`,
+        });
+      }
+    } catch (err) {
+      setIsLoading(false);
+      
+      if (err instanceof APIError) {
+        setError(err.detail);
+        toast({
+          title: "Failed to Load Suggestions",
+          description: err.detail,
+          variant: "destructive",
+        });
+      }
+    }
   };
 
-  const handleRejectSuggestion = (index: number) => {
-    toast({
-      title: "Suggestion Rejected",
-      description: "The suggestion has been rejected and logged",
-    });
+  const handleAcceptSuggestion = async (suggestionId: number) => {
+    try {
+      await suggestionAPI.acceptSuggestion(suggestionId);
+      
+      setSuggestions(prev => 
+        prev.map(s => s.id === suggestionId ? { ...s, state: 'accepted' } : s)
+      );
+
+      toast({
+        title: "Suggestion Accepted",
+        description: "The suggestion has been accepted and logged",
+      });
+    } catch (err) {
+      if (err instanceof APIError) {
+        toast({
+          title: "Action Failed",
+          description: err.detail,
+          variant: "destructive",
+        });
+      }
+    }
+  };
+
+  const handleRejectSuggestion = async (suggestionId: number) => {
+    try {
+      await suggestionAPI.rejectSuggestion(suggestionId, 'not_applicable');
+      
+      setSuggestions(prev => 
+        prev.map(s => s.id === suggestionId ? { ...s, state: 'rejected' } : s)
+      );
+
+      toast({
+        title: "Suggestion Rejected",
+        description: "The suggestion has been rejected and logged",
+      });
+    } catch (err) {
+      if (err instanceof APIError) {
+        toast({
+          title: "Action Failed",
+          description: err.detail,
+          variant: "destructive",
+        });
+      }
+    }
+  };
+
+  const getSeverityColor = (severity: string) => {
+    switch (severity.toLowerCase()) {
+      case 'error':
+      case 'critical':
+        return 'border-red-500';
+      case 'warning':
+        return 'border-orange-500';
+      case 'info':
+        return 'border-blue-500';
+      default:
+        return 'border-gray-500';
+    }
   };
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="border-b border-border bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-4">
@@ -87,15 +228,37 @@ const CodeReview = () => {
               <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
                 <span className="text-primary-foreground font-bold text-sm">CC</span>
               </div>
-              <h1 className="text-xl font-semibold">Code Review Chat</h1>
+              <h1 className="text-xl font-semibold">
+                Code Review {activeSession && `- Session ${activeSession}`}
+              </h1>
             </div>
           </div>
         </div>
       </header>
 
       <main className="container mx-auto px-4 py-8 max-w-6xl">
+        {error && (
+          <Card className="mb-6 border-red-500">
+            <CardContent className="pt-6">
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="w-5 h-5 text-red-500 mt-0.5" />
+                <div className="flex-1">
+                  <h3 className="font-semibold text-red-700">Error</h3>
+                  <p className="text-sm text-red-600">{error}</p>
+                </div>
+                <Button 
+                  variant="ghost" 
+                  size="sm"
+                  onClick={() => setError(null)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         <div className="grid lg:grid-cols-2 gap-8">
-          {/* Input Section */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
@@ -159,7 +322,7 @@ const CodeReview = () => {
               <Button 
                 onClick={handleSubmit} 
                 className="w-full" 
-                disabled={isLoading}
+                disabled={isLoading || !activeSession}
               >
                 {isLoading ? (
                   <div className="flex items-center space-x-2">
@@ -176,74 +339,89 @@ const CodeReview = () => {
             </CardContent>
           </Card>
 
-          {/* Results Section */}
           <Card>
             <CardHeader>
               <CardTitle>Review Results</CardTitle>
             </CardHeader>
             <CardContent>
-              {!review ? (
+              {suggestions.length === 0 ? (
                 <div className="text-center py-12">
                   <Code className="w-16 h-16 mx-auto mb-4 text-muted-foreground" />
-                  <p className="text-muted-foreground">Submit code to see AI review results</p>
+                  <p className="text-muted-foreground">
+                    {isLoading ? "Analyzing your code..." : "Submit code to see AI review results"}
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-6">
-                  {/* Summary */}
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="text-center">
-                      <div className="text-2xl font-bold text-primary">{review.score}/10</div>
-                      <div className="text-sm text-muted-foreground">Quality Score</div>
+                      <div className="text-2xl font-bold text-primary">{suggestions.length}</div>
+                      <div className="text-sm text-muted-foreground">Suggestions</div>
                     </div>
                     <div className="text-center">
-                      <div className="text-2xl font-bold text-orange-500">{review.severity}</div>
-                      <div className="text-sm text-muted-foreground">Severity</div>
-                    </div>
-                    <div className="text-center">
-                      <div className="text-2xl font-bold text-green-500">{review.timeSpent}</div>
-                      <div className="text-sm text-muted-foreground">Analysis Time</div>
+                      <div className="text-2xl font-bold text-green-500">
+                        {suggestions.filter(s => s.state === 'accepted').length}
+                      </div>
+                      <div className="text-sm text-muted-foreground">Accepted</div>
                     </div>
                   </div>
 
-                  {/* Issues */}
                   <div className="space-y-4">
-                    <h3 className="font-semibold">Issues Found ({review.issues.length})</h3>
-                    {review.issues.map((issue: any, index: number) => (
-                      <Card key={index} className="border-l-4 border-l-orange-500">
+                    <h3 className="font-semibold">Suggestions ({suggestions.length})</h3>
+                    {suggestions.map((suggestion) => (
+                      <Card 
+                        key={suggestion.id} 
+                        className={`border-l-4 ${getSeverityColor(suggestion.severity)}`}
+                      >
                         <CardContent className="p-4">
                           <div className="flex items-start justify-between">
                             <div className="flex-1">
                               <div className="flex items-center space-x-2 mb-2">
-                                <span className="text-sm font-medium text-orange-600">Line {issue.line}</span>
-                                <span className="text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded">
-                                  {issue.type}
+                                <span className="text-sm font-medium text-orange-600">
+                                  Line {suggestion.line_number}
                                 </span>
+                                <span className="text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded">
+                                  {suggestion.severity}
+                                </span>
+                                {suggestion.state !== 'pending' && (
+                                  <span className={`text-xs px-2 py-1 rounded ${
+                                    suggestion.state === 'accepted' 
+                                      ? 'bg-green-100 text-green-700' 
+                                      : 'bg-red-100 text-red-700'
+                                  }`}>
+                                    {suggestion.state}
+                                  </span>
+                                )}
                               </div>
-                              <p className="text-sm text-foreground mb-2">{issue.message}</p>
-                              <p className="text-sm text-muted-foreground italic">
-                                Suggestion: {issue.suggestion}
-                              </p>
+                              <p className="text-sm text-foreground mb-2">{suggestion.message}</p>
+                              {suggestion.explanation && (
+                                <p className="text-sm text-muted-foreground italic">
+                                  {suggestion.explanation}
+                                </p>
+                              )}
                             </div>
                           </div>
                           
-                          <div className="flex items-center space-x-2 mt-4">
-                            <Button 
-                              size="sm" 
-                              variant="outline"
-                              onClick={() => handleAcceptSuggestion(index)}
-                            >
-                              <ThumbsUp className="w-4 h-4 mr-1" />
-                              Accept
-                            </Button>
-                            <Button 
-                              size="sm" 
-                              variant="outline"
-                              onClick={() => handleRejectSuggestion(index)}
-                            >
-                              <ThumbsDown className="w-4 h-4 mr-1" />
-                              Reject
-                            </Button>
-                          </div>
+                          {suggestion.state === 'pending' && (
+                            <div className="flex items-center space-x-2 mt-4">
+                              <Button 
+                                size="sm" 
+                                variant="outline"
+                                onClick={() => handleAcceptSuggestion(suggestion.id)}
+                              >
+                                <ThumbsUp className="w-4 h-4 mr-1" />
+                                Accept
+                              </Button>
+                              <Button 
+                                size="sm" 
+                                variant="outline"
+                                onClick={() => handleRejectSuggestion(suggestion.id)}
+                              >
+                                <ThumbsDown className="w-4 h-4 mr-1" />
+                                Reject
+                              </Button>
+                            </div>
+                          )}
                         </CardContent>
                       </Card>
                     ))}

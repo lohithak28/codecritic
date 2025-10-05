@@ -27,15 +27,42 @@ def run_full_review(code: str, language: str) -> List[Dict]:
 
     # Static analysis for Python only
     if language.lower() == 'python':
-        print("Running Pylint analysis...")
-        all_suggestions.extend(run_pylint(code))
+        # Pylint analysis with error handling
+        try:
+            print("Running Pylint analysis...")
+            pylint_results = run_pylint(code)
+            all_suggestions.extend(pylint_results)
+        except (UnicodeEncodeError, UnicodeDecodeError, SyntaxError) as e:
+            print(f"Pylint analysis failed: {e}")
+        except Exception as e:
+            print(f"Pylint analysis failed: {e}")
 
-        print("Running AST analysis...")
-        all_suggestions.extend(analyze_ast(code))
+        # AST analysis with error handling
+        try:
+            print("Running AST analysis...")
+            ast_results = analyze_ast(code)
+            all_suggestions.extend(ast_results)
+        except (UnicodeEncodeError, UnicodeDecodeError, SyntaxError) as e:
+            print(f"AST analysis failed: {e}")
+        except Exception as e:
+            print(f"AST analysis failed: {e}")
 
-    # Complexity & Security
-    all_suggestions.extend(check_complexity(code, language))
-    all_suggestions.extend(check_security_issues(code, language))
+    # Complexity & Security with error handling
+    try:
+        complexity_results = check_complexity(code, language)
+        all_suggestions.extend(complexity_results)
+    except (UnicodeEncodeError, UnicodeDecodeError, SyntaxError) as e:
+        print(f"Complexity check failed: {e}")
+    except Exception as e:
+        print(f"Complexity check failed: {e}")
+
+    try:
+        security_results = check_security_issues(code, language)
+        all_suggestions.extend(security_results)
+    except (UnicodeEncodeError, UnicodeDecodeError, SyntaxError) as e:
+        print(f"Security check failed: {e}")
+    except Exception as e:
+        print(f"Security check failed: {e}")
 
     return all_suggestions
 
@@ -89,7 +116,7 @@ def review_submission(submission: Dict, user_feedback_patterns: List[Dict] = Non
     language = submission.get('language', 'python')
 
     if not content or (isinstance(content, str) and not content.strip()):
-        print("⚠️ Submission content is empty")
+        print("Submission content is empty")
         return []
 
     if sub_type == 'snippet':

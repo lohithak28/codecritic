@@ -74,10 +74,32 @@ class ReviewResult(Base):
     file_id = Column(Integer, ForeignKey("file_blobs.id"), nullable=True)
     suggestions = Column(JSON)
     review_text = Column(Text, nullable=True)  # ADD THIS LINE
+    
+
 
     # Optional relationships
     session = relationship("ReviewSession", backref="review_results")
     file = relationship("FileBlob", backref="review_results")
+
+# --------------------------
+# Review Model (AI review feedback storage)
+# --------------------------
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    submission_id = Column(Integer, ForeignKey("code_submissions.id"))
+    review_text = Column(Text, nullable=False)   # AI review output
+    instruction = Column(Text, nullable=True)    # user prompt
+    feedback = Column(Boolean, nullable=True)    # quick 👍/👎
+    feedback_detailed = Column(Text, nullable=True)  # longer feedback
+    feedback_reason = Column(Text, nullable=True)    # reason for reject
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    submission = relationship("CodeSubmission", backref="reviews")
+
 
 
 class ReviewSession(Base):
@@ -109,16 +131,23 @@ class CodeSubmission(Base):
     __tablename__ = "code_submissions"
 
     id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("review_sessions.id"))
+    session_id = Column(Integer, ForeignKey("review_sessions.id"), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # NEW
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)  # NEW
+    
+
     submission_type = Column(String)  # text, file, folder, repo
     submission_order = Column(Integer, default=1)
-    submission_metadata = Column(JSON, nullable=True)  # FIXED (no reserved word)
+    submission_metadata = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
     session = relationship("ReviewSession", back_populates="submissions")
     files = relationship("FileBlob", back_populates="submission")
     suggestions = relationship("Suggestion", back_populates="submission")
+    user = relationship("User", backref="submissions")   # NEW
+    project = relationship("Project", backref="submissions")  # NEW
+
 
 
 # --------------------------

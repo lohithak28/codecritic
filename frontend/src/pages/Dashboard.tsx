@@ -4,28 +4,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { LogOut, Users, ChevronDown, Plus, Clock, FileCode, FolderCode, Github, Check, X, Code, UserPlus, AlertCircle } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { LogOut, Plus, Clock, Check, X, Code, UserPlus, AlertCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
 
 const getAuthToken = () => localStorage.getItem('token');
 
-const authFetch = async (url, options = {} as RequestInit & { headers?: Record<string, string> }) => {
+const authFetch = async (url, options = {}) => {
   const token = getAuthToken();
   const opts = { ...options };
   let mergedHeaders = {
@@ -127,109 +116,28 @@ const SessionList = ({ sessions, activeSessionId, onSelectSession, onCreateSessi
   );
 };
 
-// ReviewSubmission Component
-const ReviewSubmission = ({ sessionId, onSubmit, isLoading }) => {
-  const [code, setCode] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [repoUrl, setRepoUrl] = useState('');
-  const [activeTab, setActiveTab] = useState('file');
-
-  const handleSubmit = async (type) => {
-    if (type === 'file' && !code.trim()) {
-      alert('Please paste your code');
-      return;
-    }
-    if (type === 'repo' && !repoUrl.trim()) {
-      alert('Please enter repository URL');
-      return;
-    }
-
-    const content = type === 'repo' ? repoUrl : code;
-    await onSubmit(type, content, { fileName });
-    
-    setCode('');
-    setFileName('');
-    setRepoUrl('');
-  };
-
+// ReviewSubmission Component with "Start Reviewing Code" button
+const ReviewSubmission = ({ sessionId }) => {
+  const navigate = useNavigate();
+  
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Submit Code for Review</CardTitle>
+        <CardTitle>Code Review</CardTitle>
       </CardHeader>
-      <CardContent>
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="file">
-              <FileCode className="w-4 h-4 mr-2" />
-              File
-            </TabsTrigger>
-            <TabsTrigger value="folder">
-              <FolderCode className="w-4 h-4 mr-2" />
-              Folder
-            </TabsTrigger>
-            <TabsTrigger value="repo">
-              <Github className="w-4 h-4 mr-2" />
-              Repository
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="file" className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="filename">File Name (optional)</Label>
-              <Input
-                id="filename"
-                placeholder="example.py"
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="code">Code</Label>
-              <Textarea
-                id="code"
-                placeholder="Paste your code here..."
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                className="font-mono h-64 resize-none"
-              />
-            </div>
-            <Button 
-              onClick={() => handleSubmit('file')} 
-              className="w-full"
-              disabled={isLoading || !sessionId}
-            >
-              {isLoading ? 'Analyzing...' : 'Submit for Review'}
-            </Button>
-          </TabsContent>
-
-          <TabsContent value="folder" className="space-y-4">
-            <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-md">
-              <p className="text-sm text-yellow-800">
-                Folder upload not yet implemented. Please use file or repository submission.
-              </p>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="repo" className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="repo-url">Repository URL</Label>
-              <Input
-                id="repo-url"
-                placeholder="https://github.com/username/repo"
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-              />
-            </div>
-            <Button 
-              onClick={() => handleSubmit('repo')} 
-              className="w-full"
-              disabled={isLoading || !sessionId}
-            >
-              {isLoading ? 'Analyzing...' : 'Submit for Review'}
-            </Button>
-          </TabsContent>
-        </Tabs>
+      <CardContent className="text-center py-8">
+        <div className="space-y-4">
+          <Code className="w-16 h-16 mx-auto text-blue-600" />
+          <p className="text-gray-600">Ready to submit your code for AI-powered review?</p>
+          <Button 
+            size="lg"
+            onClick={() => navigate(`/submit?session=${sessionId}`)}
+            className="bg-blue-600 hover:bg-blue-700"
+          >
+            <Code className="w-5 h-5 mr-2" />
+            Start Reviewing Code
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
@@ -458,12 +366,12 @@ const PeerReviewerDialog = ({ sessionId, peerReviewers, onInvite, onRemove }) =>
 
 // Main Dashboard Component
 const Dashboard = () => {
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [peerReviewers, setPeerReviewers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const [ws, setWs] = useState(null);
 
@@ -472,56 +380,42 @@ const Dashboard = () => {
     setTimeout(() => setToast(null), 3000);
   };
 
-  // Load user data
   useEffect(() => {
     loadCurrentUser();
     loadSessions();
   }, []);
 
-  // Setup WebSocket when session changes
-  useEffect(() => {
-    if (activeSessionId) {
-      loadSuggestions(activeSessionId);
-      loadPeerReviewers(activeSessionId);
-      setupWebSocket(activeSessionId);
+  
+  const setupWebSocket = (sessionId) => {
+    try {
+      const token = getAuthToken();
+      const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
+      const websocket = new WebSocket(wsUrl);
+
+      websocket.onopen = () => {
+        console.log('WebSocket connected');
+      };
+
+      websocket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        console.log('WebSocket message:', data);
+        
+        if (data.type === 'new_suggestion' && data.suggestion) {
+          setSuggestions(prev => [...prev, data.suggestion]);
+          showToast('New suggestion received!', 'success');
+        }
+      };
+
+      websocket.onerror = (error) => {
+        console.error('WebSocket error:', error);
+      };
+
+      setWs(websocket);
+    } catch (error) {
+      console.error('Failed to setup WebSocket:', error);
     }
-    return () => {
-      if (ws) ws.close();
-    };
-  }, [activeSessionId]);
+  };
 
-  // In Dashboard.tsx, update the setupWebSocket function:
-
-const setupWebSocket = (sessionId) => {
-  try {
-    const token = getAuthToken();
-    const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
-    const websocket = new WebSocket(wsUrl);
-
-    websocket.onopen = () => {
-      console.log('WebSocket connected');
-    };
-
-    websocket.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      console.log('WebSocket message:', data);
-      
-      if (data.type === 'new_suggestion' && data.suggestion) {
-        // Add new suggestion to the list
-        setSuggestions(prev => [...prev, data.suggestion]);
-        showToast('New suggestion received!', 'success');
-      }
-    };
-
-    websocket.onerror = (error) => {
-      console.error('WebSocket error:', error);
-    };
-
-    setWs(websocket);
-  } catch (error) {
-    console.error('Failed to setup WebSocket:', error);
-  }
-};
   const loadCurrentUser = async () => {
     try {
       const data = await authFetch(`${API_BASE_URL}/users/me`);
@@ -580,34 +474,6 @@ const setupWebSocket = (sessionId) => {
 
   const handleSelectSession = (sessionId) => {
     setActiveSessionId(sessionId);
-  };
-
-  const handleReviewSubmit = async (type, content, metadata) => {
-    if (!activeSessionId) {
-      showToast('Please create a session first', 'error');
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      await authFetch(`${API_BASE_URL}/reviews/submit`, {
-        method: 'POST',
-        body: JSON.stringify({
-          session_id: activeSessionId,
-          type,
-          content,
-          metadata,
-        }),
-      });
-
-      showToast('Code submitted for review!', 'success');
-    } catch (error) {
-      console.error('Review submission failed:', error);
-      showToast(error.message || 'Review failed', 'error');
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   const handleAcceptSuggestion = async (suggestionId) => {
@@ -688,31 +554,72 @@ const setupWebSocket = (sessionId) => {
       )}
 
       <header className="border-b border-gray-200 bg-white">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold text-sm">CC</span>
+            <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+                  <span className="text-white font-bold text-sm">CC</span>
+                </div>
+                <h1 className="text-xl font-semibold">CodeCritic</h1>
+              </div>
+      
+              <div className="flex items-center gap-2">
+                {currentUser && (
+                  <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
+                    <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                    <span className="font-medium text-gray-900">{currentUser.email || currentUser.username}</span>
+                  </div>
+                )}
+      
+                <button 
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+                  onClick={() => navigate('/reviews-history')}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  View All Reviews
+                </button>
+      
+                <button 
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+                  onClick={() => navigate('/invitations')}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                  Invitations
+                </button>
+      
+                <button
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+                  onClick={() => navigate('/dashboard')}
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Peer Reviewers
+                </button>
+      
+                <button 
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+                  onClick={() => navigate('/teams')}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                  Team
+                </button>
+      
+                <button 
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+                  onClick={handleLogout}
+                >
+                  <LogOut className="w-4 h-4" />
+                  Logout
+                </button>
+              </div>
             </div>
-            <h1 className="text-xl font-semibold">CodeCritic</h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {activeSessionId && (
-              <PeerReviewerDialog
-                sessionId={activeSessionId}
-                peerReviewers={peerReviewers}
-                onInvite={handleInvitePeer}
-                onRemove={handleRemovePeer}
-              />
-            )}
-
-            <Button variant="outline" size="sm" onClick={handleLogout}>
-              <LogOut className="w-4 h-4 mr-2" />
-              Logout
-            </Button>
-          </div>
-        </div>
-      </header>
+          </header>
 
       <div className="flex-1 flex">
         <SessionList
@@ -726,11 +633,7 @@ const setupWebSocket = (sessionId) => {
           <div className="container mx-auto px-4 py-8 max-w-4xl">
             {activeSessionId ? (
               <div className="space-y-6">
-                <ReviewSubmission
-                  sessionId={activeSessionId}
-                  onSubmit={handleReviewSubmit}
-                  isLoading={isLoading}
-                />
+                <ReviewSubmission sessionId={activeSessionId} />
 
                 {suggestions.length > 0 && (
                   <div className="space-y-4">

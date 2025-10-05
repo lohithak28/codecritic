@@ -1,8 +1,15 @@
-# worker/tasks.py
 from celery import Celery
 import os
 from dotenv import load_dotenv
 import requests
+
+# ----------------- PATH FIX START -----------------
+import sys
+# Get the absolute path of the directory containing this script (worker)
+worker_dir = os.path.dirname(os.path.abspath(__file__))
+# Add the parent directory (project root) to sys.path so 'app' can be imported
+sys.path.append(os.path.join(worker_dir, '..'))
+# ----------------- PATH FIX END -----------------
 
 load_dotenv()
 
@@ -36,37 +43,37 @@ def process_review_task(self, session_id: int):
 
     try:
         print(f"\n{'='*60}")
-        print(f"📋 Processing Review Session: {session_id}")
+        print(f"Processing Review Session: {session_id}")
         print(f"{'='*60}\n")
 
         session = db.query(models.ReviewSession).filter(
             models.ReviewSession.id == session_id
         ).first()
         if not session:
-            print(f"❌ Session {session_id} not found")
+            print(f"Session {session_id} not found")
             return {'error': 'Session not found'}
 
         user_feedback_patterns = crud.get_user_feedback_patterns(db, session.initiator_id)
         submissions = crud.get_session_submissions(db, session_id)
 
         if not submissions:
-            print(f"⚠️  No submissions found")
+            print(f"⚠ No submissions found")
             return {'error': 'No submissions found'}
 
         total_suggestions_created = 0
 
         for submission in submissions:
-            print(f"\n📦 Processing submission {submission.id} ({submission.submission_type})")
+            print(f"\n Processing submission {submission.id} ({submission.submission_type})")
 
             files = db.query(models.FileBlob).filter(
                 models.FileBlob.submission_id == submission.id
             ).all()
 
             for file_blob in files:
-                print(f"   📄 Reviewing file: {file_blob.path}")
+                print(f"  Reviewing file: {file_blob.path}")
 
                 if not file_blob.content or not file_blob.content.strip():
-                    print(f"   ⚠️  Skipping empty file")
+                    print(f"   Skipping empty file")
                     continue
 
                 submission_data = {
@@ -78,7 +85,7 @@ def process_review_task(self, session_id: int):
                 # Get list of suggestions
                 suggestions_list = review_submission(submission_data, user_feedback_patterns)
                 
-                print(f"   ✅ Found {len(suggestions_list)} suggestions")
+                print(f"  Found {len(suggestions_list)} suggestions")
 
                 # Create individual database records for each suggestion
                 for sug in suggestions_list:
@@ -96,7 +103,7 @@ def process_review_task(self, session_id: int):
                         state=models.SuggestionState.PENDING
                     )
                     db.add(suggestion)
-                    db.flush()  # Get the ID without committing
+                    db.flush() # Get the ID without committing
                     
                     total_suggestions_created += 1
 
@@ -122,15 +129,15 @@ def process_review_task(self, session_id: int):
                             timeout=2
                         )
                     except Exception as e:
-                        print(f"⚠️ Failed to notify WebSocket: {e}")
+                        print(f" Failed to notify WebSocket: {e}")
 
-                db.commit()  # Commit all suggestions for this file
+                db.commit() # Commit all suggestions for this file
 
         # Mark session as completed
         session.status = models.SessionStatus.COMPLETED
         db.commit()
 
-        print(f"\n✅ Review completed. Total suggestions: {total_suggestions_created}")
+        print(f"\n Review completed. Total suggestions: {total_suggestions_created}")
         print(f"{'='*60}\n")
         return {
             'status': 'completed',
@@ -139,7 +146,7 @@ def process_review_task(self, session_id: int):
         }
 
     except Exception as e:
-        print(f"\n❌ Error processing session {session_id}: {e}")
+        print(f"\n Error processing session {session_id}: {e}")
         import traceback
         traceback.print_exc()
         try:
@@ -152,7 +159,6 @@ def process_review_task(self, session_id: int):
 
     finally:
         db.close()
-# worker/tasks.py (Add this section to the end of the file)
 # -----------------------------------------------------------
 # ML Feedback Task
 # -----------------------------------------------------------
@@ -162,7 +168,7 @@ def train_on_rejection(self, suggestion_id: int, reason: str, user_id: int):
     Background task to process rejected suggestions and feed them into the ML model.
     """
     print(f"\n{'~'*60}")
-    print(f"🧠 ML Feedback: Suggestion {suggestion_id} rejected by User {user_id}")
+    print(f" ML Feedback: Suggestion {suggestion_id} rejected by User {user_id}")
     print(f"Reason: {reason}")
     print(f"{'~'*60}\n")
     

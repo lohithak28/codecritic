@@ -204,7 +204,41 @@ def bulk_create_suggestions(db: Session, suggestions_data: list):
 
 
 def get_suggestions_for_session(db: Session, session_id: int):
-    return db.query(models.Suggestion).filter(models.Suggestion.session_id == session_id).all()
+    suggestions = db.query(models.Suggestion).filter(
+        models.Suggestion.session_id == session_id
+    ).all()
+    
+    result = []
+    for s in suggestions:
+        sug_dict = {
+            "id": s.id,
+            "line_number": s.line_number,
+            "message": s.message,
+            "severity": s.severity,
+            "state": s.state.value,
+            "explanation": s.explanation,
+            "file_id": s.file_id,
+            "original_code": s.original_code,
+            "suggested_code": s.suggested_code,
+        }
+        
+        # Add owner info (session initiator)
+        if s.session and s.session.initiator:
+            sug_dict["owner"] = {
+                "id": s.session.initiator.id,
+                "username": s.session.initiator.username
+            }
+        
+        # Add reviewer info (who accepted/rejected)
+        if s.user:
+            sug_dict["reviewed_by"] = {
+                "id": s.user.id,
+                "username": s.user.username
+            }
+        
+        result.append(sug_dict)
+    
+    return result
 
 
 def apply_suggestion_action(db: Session, suggestion_id: int, user_id: int, action: str, comment: str = None, rejection_reason: str = None):

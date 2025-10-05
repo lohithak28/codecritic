@@ -3,9 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 import tempfile
 from app.services.review_service import review_submission as full_review_submission
 from pathlib import Path
+from app.gemini_client import is_supported_file, detect_language_from_extension
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 import uvicorn
 from .database import get_db, engine
 from . import models, crud, schemas, notify
@@ -24,6 +26,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import random
 import string
+import google.generativeai as genai
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 import requests as http_requests
@@ -31,8 +34,8 @@ from fastapi.responses import RedirectResponse
 import urllib.parse
 from app.notify import manager
 from fastapi import Query
-import secrets  # Add this line at the top
-from worker.tasks import process_review_task, train_on_rejection # <-- ADD train_on_rejection here
+import secrets
+from worker.tasks import process_review_task, train_on_rejection
 from fastapi.responses import RedirectResponse
 load_dotenv()
 
@@ -40,8 +43,8 @@ app = FastAPI(title="CodeCritic - API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],  # Specific origin of your frontend
-    allow_credentials=True,  # This is now allowed
+    allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -78,7 +81,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     if expires_delta:
         expire = datetime.utcnow() + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(days=7)  # 7 days like Flask version
+        expire = datetime.utcnow() + timedelta(days=7)
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
@@ -259,11 +262,8 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
 
     user = crud.get_user_by_email(db, email)
     if not user:
-        # Don't reveal if user doesn't exist for security
         return {"message": "If an account with that email exists, a password reset link has been sent."}
     
-    # In a real app, you would generate a password reset token and send an email here.
-    # For now, we'll just return a success message.
     print(f"Password reset requested for {email}. (Note: No email was actually sent)")
 
     return {"message": "Password reset link sent successfully"}
@@ -275,13 +275,11 @@ def google_login(request: Request):
     Initiate Google OAuth login (v2 endpoint, proper parameters)
     """
     try:
-        # Use 127.0.0.1 for consistency
         redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
 
         if not GOOGLE_CLIENT_ID:
             raise HTTPException(status_code=500, detail="Google Client ID not configured")
 
-        # Secure random state to prevent CSRF
         state = secrets.token_urlsafe(16)
 
         google_auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -308,6 +306,7 @@ def google_login(request: Request):
     except Exception as e:
         print(f"Error in Google OAuth initiation: {e}")
         raise HTTPException(status_code=500, detail="OAuth configuration error")
+
 @app.get("/api/auth/google/callback")
 def google_callback( code: str = Query(...),
     scope: str = Query(None),
@@ -317,7 +316,6 @@ def google_callback( code: str = Query(...),
     Handle Google OAuth callback
     """
     try:
-        # Use consistent redirect_uri - match what's in Google Cloud Console
         redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
         
         token_url = "https://oauth2.googleapis.com/token"
@@ -326,7 +324,7 @@ def google_callback( code: str = Query(...),
             "client_secret": GOOGLE_CLIENT_SECRET,
             "code": code,
             "grant_type": "authorization_code",
-            "redirect_uri": redirect_uri  # Use consistent URI
+            "redirect_uri": redirect_uri
         }
         
         print(f"Exchanging authorization code for access token...")
@@ -346,7 +344,6 @@ def google_callback( code: str = Query(...),
         access_token = token_json["access_token"]
         print("Access token received. Fetching user info...")
         
-        # Use the proper Google API endpoint with Authorization header
         user_info_url = "https://www.googleapis.com/oauth2/v2/userinfo"
         headers = {"Authorization": f"Bearer {access_token}"}
         user_response = http_requests.get(user_info_url, headers=headers)
@@ -412,6 +409,7 @@ def google_callback( code: str = Query(...),
         import traceback
         traceback.print_exc()
         return RedirectResponse(url="http://127.0.0.1:3000/login?error=google_auth_failed")
+
 @app.post("/api/resend-verification")
 def resend_verification(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
@@ -491,10 +489,12 @@ def health():
 def create_project(payload: schemas.ProjectCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     proj = crud.create_project(db, payload.name, payload.repo_url or "", owner_id=current_user.id)
     return [proj]
+
 @app.get("/api/projects", response_model=list[schemas.ProjectOut])
 def list_projects_for_user(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     projects = db.query(models.Project).filter(models.Project.owner_id == current_user.id).all()
-    return projects  # simply return empty list if none
+    return projects
+
 @app.get("/api/projects/{project_id}/sessions")
 def list_sessions(project_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     sessions = db.query(models.ReviewSession).filter(
@@ -511,20 +511,23 @@ async def options_start_review_files():
 @app.post("/api/reviews/start-text", response_model=dict)
 def start_review_text(payload: dict = Body(...), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     """
-    Start review with text/code snippet
+    Start review with text/code snippet - supports all languages
     """
     project_id = payload.get("project_id")
     branch = payload.get("branch")
-    path = payload.get("path", "snippet.py")
-    language = payload.get("language") or "python"
+    path = payload.get("path", "snippet.txt")
+    language = payload.get("language")
     code = payload.get("code") or payload.get("code_text") or ""
 
-    # Add validation
     if not code or not code.strip():
         raise HTTPException(status_code=400, detail="Code content cannot be empty")
 
     if not project_id or not branch:
         raise HTTPException(status_code=400, detail="project_id and branch are required")
+
+    # Auto-detect language if not provided
+    if not language:
+        language = detect_language_from_extension(path) if path else "python"
 
     session = crud.create_review_session(db, project_id, initiator_id=current_user.id, branch=branch)
     f = crud.add_file_blob(db, session.id, path, language, code, lines_count=len(code.splitlines()))
@@ -542,17 +545,21 @@ async def start_review_files(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Start review with uploaded files
+    Start review with uploaded files - supports all languages
     """
     session = crud.create_review_session(db, project_id, initiator_id=current_user.id, branch=branch)
     file_ids = []
+    
     for file in files:
+        # Auto-detect language from filename
+        language = detect_language_from_extension(file.filename)
+        
         contents = await file.read()
         file_blob = crud.add_file_blob(
             db,
             session.id,
             file.filename,
-            "auto",
+            language,
             contents.decode("utf-8", "ignore"),
             lines_count=len(contents.splitlines())
         )
@@ -565,7 +572,7 @@ async def start_review_files(
 @app.post("/api/reviews/start-github", response_model=dict)
 async def start_review_github(payload: dict = Body(...), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     """
-    Start review with GitHub repository
+    Start review with GitHub repository - supports all languages
     """
     repo_url = payload.get("repo_url") or payload.get("github_url") or payload.get("githubUrl")
     project_id = payload.get("project_id")
@@ -582,77 +589,47 @@ async def start_review_github(payload: dict = Body(...), db: Session = Depends(g
             shutil.rmtree(temp_dir)
         git.Repo.clone_from(repo_url, temp_dir)
 
+        file_count = 0
+        for root, dirs, files in os.walk(temp_dir):
+            for file in files:
+                if is_supported_file(file):
+                    file_count += 1
+                    file_path = os.path.join(root, file)
+                    relative_path = os.path.relpath(file_path, temp_dir)
+                    
+                    language = detect_language_from_extension(file)
+                    
+                    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                        file_content = f.read()
+                    
+                    crud.add_file_blob(
+                        db,
+                        session_id=session.id,
+                        path=relative_path,
+                        language=language,
+                        content=file_content,
+                        lines_count=len(file_content.splitlines())
+                    )
+        
+        db.commit()
         process_review_task.delay(session.id)
 
-        return {"session_id": session.id, "message": "GitHub repository cloned and review enqueued."}
+        return {
+            "session_id": session.id, 
+            "message": f"GitHub repository cloned. {file_count} files queued for review."
+        }
+        
     except git.exc.GitCommandError as e:
         raise HTTPException(status_code=400, detail=f"Failed to clone repository: {str(e)}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"An error occurred: {str(e)}")
 
-# --- Suggestions & WebSocket Endpoints ---
-@app.get("/api/sessions/{session_id}/suggestions", response_model=list[schemas.SuggestionOut])
-def list_suggestions(session_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    s = crud.get_suggestions_for_session(db, session_id)
-    return s
-
-@app.post("/api/suggestions/{suggestion_id}/action")
-def suggestion_action(
-    suggestion_id: int,
-    payload: schemas.SuggestionAction,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
-):
-    s = crud.apply_suggestion_action(db, suggestion_id, current_user.id, payload.action, payload.comment, payload.reject_reason)
-    if not s:
-        raise HTTPException(status_code=404, detail="Suggestion not found")
-
-    sess_id = s.file.session_id
-    import asyncio
-    asyncio.create_task(manager.send_to_session(str(sess_id), {"type": "suggestion_update", "suggestion_id": suggestion_id, "action": payload.action}))
-    return {"status": "ok", "suggestion_state": s.state}
-
-@app.post("/api/worker/notify")
-def worker_notify(payload: dict, db: Session = Depends(get_db)):
-    session_id = payload.get("session_id")
-    suggestions = payload.get("suggestions", [])
-    inserted = []
-    if suggestions:
-        inserted = crud.bulk_create_suggestions(db, suggestions)
-
-    import asyncio
-    asyncio.create_task(manager.send_to_session(str(session_id), {"type": "suggestions", "items": [{"id": s.id, "message": s.message, "severity": s.severity} for s in inserted]}))
-    return {"status": "notified", "created": len(inserted)}
-
-@app.websocket("/ws/{session_id}")
-async def websocket_endpoint(
-    websocket: WebSocket,
-    session_id: str,
-    token: str = None
-):
-    user_id = None
-    if token:
-        try:
-            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-            user_id = str(payload.get("user_id"))
-        except Exception:
-            user_id = None
-
-    await manager.connect(session_id, websocket, user_id)
-
-    try:
-        while True:
-            data = await websocket.receive_text()
-            await manager.send_to_session(session_id, {"message": data, "user_id": user_id})
-    except WebSocketDisconnect:
-        manager.disconnect(session_id, websocket, user_id)  # Add user_id parameter here
 @app.post("/review/snippet")
 async def review_snippet(code: str = Form(...), language: str = Form("python")):
     submission = {"type": "snippet", "content": code, "language": language}
-    results = full_review_submission(submission)   # <-- unified review
+    results = full_review_submission(submission)
     return JSONResponse({"status": "ok", "suggestions": results})
-
-
+    
 @app.post("/review/file")
 async def review_file(file: UploadFile = File(...)):
     temp_dir = tempfile.mkdtemp()
@@ -660,9 +637,10 @@ async def review_file(file: UploadFile = File(...)):
     with open(file_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
     submission = {"type": "file", "content": file_path}
-    results = full_review_submission(submission)  # <-- unified review
+    results = full_review_submission(submission)
     shutil.rmtree(temp_dir)
     return JSONResponse({"status": "ok", "suggestions": results})
+
 @app.post("/review/folder")
 async def review_folder(zip_file: UploadFile = File(...)):
     temp_dir = tempfile.mkdtemp()
@@ -670,20 +648,20 @@ async def review_folder(zip_file: UploadFile = File(...)):
     with open(zip_path, "wb") as f:
         shutil.copyfileobj(zip_file.file, f)
 
-    # Extract zip
     extract_dir = os.path.join(temp_dir, "extracted")
     shutil.unpack_archive(zip_path, extract_dir)
 
     submission = {"type": "folder", "content": extract_dir}
-    results = full_review_submission(submission)  # <-- unified review
+    results = full_review_submission(submission)
     shutil.rmtree(temp_dir)
     return JSONResponse({"status": "ok", "suggestions": results})
 
 @app.post("/review/repo")
 async def review_repo(repo_url: str = Form(...), branch: str = Form("main")):
-    submission = {"type": "repo", "content": repo_url, "language": "python"}  # currently only Python
-    results = full_review_submission(submission)  # <-- unified review
+    submission = {"type": "repo", "content": repo_url, "language": "python"}
+    results = full_review_submission(submission)
     return JSONResponse({"status": "ok", "suggestions": results})
+
 # Invite peer reviewer
 @app.post("/api/sessions/{session_id}/peer")
 def add_peer_reviewer(session_id: int, payload: dict = Body(...), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
@@ -697,7 +675,6 @@ def add_peer_reviewer(session_id: int, payload: dict = Body(...), db: Session = 
     
     peer = crud.add_peer_reviewer(db, session_id, user.id)
     
-    # TODO: Send invitation email with link to accept
     return {"message": f"Peer reviewer {user.email} invited", "peer_id": peer.id}
 
 # Accept peer reviewer
@@ -719,7 +696,6 @@ def get_active_session(db: Session = Depends(get_db), current_user: models.User 
         models.ReviewSession.active == True
     ).first()
     return {"active_session": session}
-# Add these endpoints to your app/main.py file
 
 # ============= SESSION MANAGEMENT ENDPOINTS =============
 
@@ -732,7 +708,6 @@ def create_session(
     """Create a new review session"""
     project_id = payload.get("project_id")
     
-    # Get or create default project for user
     if not project_id:
         project = db.query(models.Project).filter(
             models.Project.owner_id == current_user.id
@@ -804,6 +779,63 @@ def activate_session(
     
     return {"message": "Session activated", "session_id": session_id}
 
+# ============= SUGGESTIONS & WEBSOCKET ENDPOINTS =============
+
+@app.get("/api/sessions/{session_id}/suggestions", response_model=list[schemas.SuggestionOut])
+def list_suggestions(session_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    s = crud.get_suggestions_for_session(db, session_id)
+    return s
+
+@app.post("/api/suggestions/{suggestion_id}/action")
+def suggestion_action(
+    suggestion_id: int,
+    payload: schemas.SuggestionAction,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    s = crud.apply_suggestion_action(db, suggestion_id, current_user.id, payload.action, payload.comment, payload.reject_reason)
+    if not s:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+
+    sess_id = s.file.session_id
+    import asyncio
+    asyncio.create_task(manager.send_to_session(str(sess_id), {"type": "suggestion_update", "suggestion_id": suggestion_id, "action": payload.action}))
+    return {"status": "ok", "suggestion_state": s.state}
+
+@app.post("/api/worker/notify")
+def worker_notify(payload: dict, db: Session = Depends(get_db)):
+    session_id = payload.get("session_id")
+    suggestions = payload.get("suggestions", [])
+    inserted = []
+    if suggestions:
+        inserted = crud.bulk_create_suggestions(db, suggestions)
+
+    import asyncio
+    asyncio.create_task(manager.send_to_session(str(session_id), {"type": "suggestions", "items": [{"id": s.id, "message": s.message, "severity": s.severity} for s in inserted]}))
+    return {"status": "notified", "created": len(inserted)}
+
+@app.websocket("/ws/{session_id}")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    session_id: str,
+    token: str = None
+):
+    user_id = None
+    if token:
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            user_id = str(payload.get("user_id"))
+        except Exception:
+            user_id = None
+
+    await manager.connect(session_id, websocket, user_id)
+
+    try:
+        while True:
+            data = await websocket.receive_text()
+            await manager.send_to_session(session_id, {"message": data, "user_id": user_id})
+    except WebSocketDisconnect:
+        manager.disconnect(session_id, websocket, user_id)
 
 # ============= REVIEW SUBMISSION ENDPOINT =============
 
@@ -814,7 +846,7 @@ async def submit_review(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Unified endpoint for submitting code reviews
+    Unified endpoint for submitting code reviews - supports all languages
     """
     session_id = payload.get("session_id")
     review_type = payload.get("type")
@@ -827,12 +859,9 @@ async def submit_review(
             detail="session_id, type, and content are required"
         )
     
-    # Validate content is not empty
     if isinstance(content, str) and not content.strip():
         raise HTTPException(status_code=400, detail="Content cannot be empty")
     
-    # ... rest of the function
-    # Verify session exists and belongs to user
     session = db.query(models.ReviewSession).filter(
         models.ReviewSession.id == session_id,
         models.ReviewSession.initiator_id == current_user.id
@@ -841,7 +870,6 @@ async def submit_review(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     
-    # Create code submission record
     submission = db.query(models.CodeSubmission).filter(
         models.CodeSubmission.session_id == session_id
     ).first()
@@ -858,11 +886,13 @@ async def submit_review(
         db.commit()
         db.refresh(submission)
     
-    # Handle different submission types
     if review_type == "file":
-        # Create file blob for code snippet
-        file_name = metadata.get("fileName", "code.py")
-        language = metadata.get("language", "python")
+        file_name = metadata.get("fileName", "code.txt")
+        language = metadata.get("language")
+        
+        # Auto-detect language if not provided
+        if not language:
+            language = detect_language_from_extension(file_name)
         
         file_blob = crud.add_file_blob(
             db,
@@ -875,7 +905,6 @@ async def submit_review(
         file_blob.submission_id = submission.id
         db.commit()
         
-        # Trigger background review
         process_review_task.delay(session_id)
         
         return {
@@ -886,7 +915,6 @@ async def submit_review(
         }
     
     elif review_type == "repo":
-        # Handle GitHub repository
         try:
             temp_dir = f"/tmp/repos/{session_id}"
             if os.path.exists(temp_dir):
@@ -894,12 +922,15 @@ async def submit_review(
             
             git.Repo.clone_from(content, temp_dir)
             
-            # Process all Python files in the repo
+            file_count = 0
             for root, dirs, files in os.walk(temp_dir):
                 for file in files:
-                    if file.endswith('.py'):
+                    if is_supported_file(file):
+                        file_count += 1
                         file_path = os.path.join(root, file)
                         relative_path = os.path.relpath(file_path, temp_dir)
+                        
+                        language = detect_language_from_extension(file)
                         
                         with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                             file_content = f.read()
@@ -908,7 +939,7 @@ async def submit_review(
                             db,
                             session_id=session_id,
                             path=relative_path,
-                            language="python",
+                            language=language,
                             content=file_content,
                             lines_count=len(file_content.splitlines())
                         )
@@ -916,24 +947,33 @@ async def submit_review(
             
             db.commit()
             
-            # Trigger background review
+            if file_count == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No supported files found in repository"
+                )
+            
             process_review_task.delay(session_id)
             
             return {
-                "message": "Repository cloned and queued for review",
+                "message": f"Repository cloned and {file_count} files queued for review",
                 "session_id": session_id,
-                "submission_id": submission.id
+                "submission_id": submission.id,
+                "files_processed": file_count
             }
             
-        except Exception as e:
+        except git.exc.GitCommandError as e:
             raise HTTPException(
                 status_code=400,
                 detail=f"Failed to clone repository: {str(e)}"
             )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"An error occurred: {str(e)}"
+            )
     
     elif review_type == "folder":
-        # For folder, content should be the folder contents
-        # This is a simplified implementation
         raise HTTPException(
             status_code=501,
             detail="Folder upload not yet implemented. Please use file or repo."
@@ -945,6 +985,63 @@ async def submit_review(
             detail=f"Unknown review type: {review_type}"
         )
 
+@app.post("/api/sessions/{session_id}/apply-modifications")
+async def apply_modifications(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Apply accepted/rejected suggestions and get modified code
+    """
+    suggestions = db.query(models.Suggestion).filter(
+        models.Suggestion.session_id == session_id
+    ).all()
+    
+    if not suggestions:
+        raise HTTPException(status_code=404, detail="No suggestions found")
+    
+    file_id = suggestions[0].file_id
+    file_blob = db.query(models.FileBlob).filter(
+        models.FileBlob.id == file_id
+    ).first()
+    
+    if not file_blob:
+        raise HTTPException(status_code=404, detail="Original file not found")
+    
+    accepted = [
+        {
+            "message": s.message,
+            "line_number": s.line_number,
+            "explanation": s.explanation or ""
+        }
+        for s in suggestions if s.state == models.SuggestionState.ACCEPTED
+    ]
+    
+    rejected = [
+        {
+            "message": s.message,
+            "line_number": s.line_number,
+            "explanation": s.explanation or ""
+        }
+        for s in suggestions if s.state == models.SuggestionState.REJECTED
+    ]
+    
+    from app.gemini_client import get_modified_code
+    
+    modified_code = get_modified_code(
+        original_code=file_blob.content,
+        language=file_blob.language,
+        accepted_suggestions=accepted,
+        rejected_suggestions=rejected
+    )
+    
+    return {
+        "original_code": file_blob.content,
+        "modified_code": modified_code,
+        "accepted_count": len(accepted),
+        "rejected_count": len(rejected)
+    }
 
 # ============= PEER REVIEWER ENDPOINTS =============
 
@@ -984,7 +1081,6 @@ def invite_peer_reviewer(
     if not email:
         raise HTTPException(status_code=400, detail="Email is required")
     
-    # Find user by email
     user = crud.get_user_by_email(db, email)
     
     if not user:
@@ -993,7 +1089,6 @@ def invite_peer_reviewer(
             detail="User not found. They need to sign up first."
         )
     
-    # Check if already invited
     existing = db.query(models.PeerReviewer).filter(
         models.PeerReviewer.session_id == session_id,
         models.PeerReviewer.user_id == user.id
@@ -1006,7 +1101,6 @@ def invite_peer_reviewer(
             "status": existing.status
         }
     
-    # Create peer reviewer
     peer = models.PeerReviewer(
         session_id=session_id,
         user_id=user.id,
@@ -1043,9 +1137,54 @@ def remove_peer_reviewer_endpoint(
     db.commit()
     
     return {"message": "Peer reviewer removed"}
+@app.get("/api/sessions/{session_id}/code")
+def get_session_code(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    files = db.query(models.FileBlob).filter(
+        models.FileBlob.session_id == session_id
+    ).all()
+    
+    return {
+        "files": [{
+            "id": f.id,
+            "path": f.path,
+            "content": f.content,
+            "language": f.language
+        } for f in files]
+    }
+@app.delete("/api/sessions/{session_id}")
+def delete_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Delete a session and all its related data"""
+    # Verify the session belongs to the current user
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id,
+        models.ReviewSession.initiator_id == current_user.id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found or unauthorized")
+    
+    # Delete all related data
+    db.query(models.Suggestion).filter(models.Suggestion.session_id == session_id).delete()
+    db.query(models.ReviewResult).filter(models.ReviewResult.session_id == session_id).delete()  # ADD THIS
+    db.query(models.FileBlob).filter(models.FileBlob.session_id == session_id).delete()
+    db.query(models.CodeSubmission).filter(models.CodeSubmission.session_id == session_id).delete()
+    db.query(models.PeerReviewer).filter(models.PeerReviewer.session_id == session_id).delete()
+    
+    # Delete the session itself
+    db.delete(session)
+    db.commit()
+    
+    return {"message": "Session deleted successfully"}
 
-
-# ============= SUGGESTION ACTION ENDPOINT (Updated) =============
+# ============= SUGGESTION ACTION ENDPOINTS =============
 
 @app.post("/api/suggestions/{suggestion_id}/accept")
 def accept_suggestion(
@@ -1090,25 +1229,17 @@ def reject_suggestion(
     if not suggestion:
         raise HTTPException(status_code=404, detail="Suggestion not found")
 
-    # --- THE CRITICAL FIX: Ensure the string is lowercase ---
     if reason:
         reason = reason.lower()
-        # DEBUG LINE: Check the final string being used
-        print(f"DEBUG: Final lowercase reason being assigned to enum: {reason}")
-    # ---------------------------------------------------------
 
     suggestion.state = models.SuggestionState.REJECTED
-
-    # The Python Enum instantiation should now correctly use the lowercase string
     suggestion.rejection_reason = models.RejectionReason(reason) if reason else None
     suggestion.rejection_comment = comment
     suggestion.user_id = current_user.id
     suggestion.feedback_timestamp = datetime.utcnow()
     db.commit()
 
-    # Trigger ML training task
-    train_on_rejection.delay(suggestion_id, reason, current_user.id) # <-- This should now work
-
+    train_on_rejection.delay(suggestion_id, reason, current_user.id)
 
     return {
         "message": "Suggestion rejected",
@@ -1116,7 +1247,7 @@ def reject_suggestion(
         "state": "rejected"
     }
 
-# ============= WEBSOCKET NOTIFICATION ENDPOINT =============
+# ============= WEBSOCKET NOTIFICATION ENDPOINTS =============
 
 @app.post("/api/worker/notify-suggestion")
 async def notify_suggestion(payload: dict = Body(...)):
@@ -1132,6 +1263,7 @@ async def notify_suggestion(payload: dict = Body(...)):
     })
     
     return {"status": "notified"}
+
 @app.post("/api/worker/notify-review")
 async def notify_review(payload: dict = Body(...)):
     """
@@ -1144,7 +1276,6 @@ async def notify_review(payload: dict = Body(...)):
     if not session_id or not review_text:
         raise HTTPException(status_code=400, detail="session_id and review_text are required")
     
-    # Send to WebSocket
     await manager.send_to_session(session_id, {
         "type": "new_suggestion",
         "file_id": file_id,
@@ -1152,5 +1283,6 @@ async def notify_review(payload: dict = Body(...)):
     })
     
     return {"status": "notified", "session_id": session_id}
+
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)
