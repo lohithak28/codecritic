@@ -54,6 +54,9 @@ PyJWT==2.8.0
 pylint
 psycopg2          
 wheel
+passlib
+python-multipart
+
 
 
 
