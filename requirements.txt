@@ -41,7 +41,6 @@ uvicorn==0.35.0
 watchfiles==1.1.0
 websockets==15.0.1
 sqlalchemy==1.4.51
-psycopg2-binary==2.9.7
 celery==5.3.1
 google-auth
 google-auth-oauthlib  
@@ -53,6 +52,9 @@ Werkzeug==2.3.7
 Authlib==1.2.1
 PyJWT==2.8.0
 pylint
+psycopg2          
+wheel
+
 
 
 
