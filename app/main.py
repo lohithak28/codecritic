@@ -46,7 +46,7 @@ app = FastAPI(title="CodeCritic - API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
+    allow_origins=["http://localhost:3000","http://127.0.0.1:3000","https://codecritic-three.vercel.app"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -1555,7 +1555,7 @@ def send_team_invitation_email(email, leader_name, team_name):
         msg['Subject'] = f"Team Invitation from {leader_name}"
         
         body = f"""
-        <html>
+        <html>  
         <body>
             <h2>You've been invited to join a team!</h2>
             <p><strong>{leader_name}</strong> has invited you to join their team: <strong>{team_name}</strong></p>
