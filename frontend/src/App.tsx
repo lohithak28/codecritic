@@ -16,7 +16,7 @@ import NotFound from "./pages/NotFound.jsx";
 import LoginSuccess from "./pages/LoginSuccess.jsx";
 import { AuthProvider } from "./pages/AuthContext.jsx";
 import ReviewsHistory from "./pages/ReviewsHistory";
-
+import TeamInvitations from "./pages/TeamInvitations";
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -40,6 +40,8 @@ const App = () => (
             <Route path="/teams" element={<Teams />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/login-success" element={<LoginSuccess />} />
+            <Route path="/invitations" element={<TeamInvitations />} />
+
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="/submit" element={<SubmitCode />} />
             <Route path="*" element={<NotFound />} />

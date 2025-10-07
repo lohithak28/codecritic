@@ -37,8 +37,17 @@ def process_review_task(self, session_id: int):
     """
     from app.database import SessionLocal
     from app import crud, models
+    
+    # Force reload BOTH modules
+    import importlib
+    from app import gemini_client
+    from app.services import review_service
+    importlib.reload(gemini_client)
+    importlib.reload(review_service)  # ADD THIS LINE
+    
+    # Now import the function after reload
     from app.services.review_service import review_submission
-
+    
     db = SessionLocal()
 
     try:
@@ -97,10 +106,11 @@ def process_review_task(self, session_id: int):
                         message=sug.get('message', 'No message'),
                         severity=sug.get('severity', 'info'),
                         original_code=sug.get('original_code'),
-                        suggested_code=sug.get('suggested_code') or sug.get('snippet'),
+                        suggested_code=sug.get('suggested_code'),
                         explanation=sug.get('explanation'),
                         error_code=sug.get('error_code'),
-                        state=models.SuggestionState.PENDING
+                        state = models.SuggestionState.pending
+
                     )
                     db.add(suggestion)
                     db.flush() # Get the ID without committing

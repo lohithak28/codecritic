@@ -35,6 +35,9 @@ class User(Base):
     projects = relationship("Project", back_populates="owner")
     suggestions = relationship("Suggestion", back_populates="user")
     feedback_patterns = relationship("UserFeedbackPattern", back_populates="user")
+    # Add these lines inside User class after feedback_patterns relationship
+    led_teams = relationship("Team", back_populates="leader")
+    team_memberships = relationship("TeamMember", back_populates="user")
 
 
 # --------------------------
@@ -189,9 +192,9 @@ class RejectionReason(enum.Enum):
 
 
 class SuggestionState(enum.Enum):
-    PENDING = "pending"
-    ACCEPTED = "accepted"
-    REJECTED = "rejected"
+    pending = "pending"
+    accepted = "accepted"
+    rejected = "rejected"
 
 
 class Suggestion(Base):
@@ -208,7 +211,7 @@ class Suggestion(Base):
     suggested_code = Column(Text, nullable=True)
     original_code = Column(Text, nullable=True)
     explanation = Column(Text, nullable=True)
-    state = Column(Enum(SuggestionState), default=SuggestionState.PENDING)
+    state = Column(Enum(SuggestionState), default=SuggestionState.pending)
     rejection_reason = Column(Enum(RejectionReason), nullable=True)
     rejection_comment = Column(Text, nullable=True)
     error_code = Column(String, nullable=True)
@@ -260,3 +263,37 @@ class UserFeedbackPattern(Base):
 
     # Relationships
     user = relationship("User", back_populates="feedback_patterns")
+# Add these at the end of models.py, after UserFeedbackPattern class
+
+# --------------------------
+# Team Model
+# --------------------------
+class Team(Base):
+    __tablename__ = "teams"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    leader_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    leader = relationship("User", back_populates="led_teams")
+    members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
+
+
+# --------------------------
+# Team Member Model
+# --------------------------
+class TeamMember(Base):
+    __tablename__ = "team_members"
+
+    id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    status = Column(String, default="pending")  # pending, accepted, rejected
+    joined_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    team = relationship("Team", back_populates="members")
+    user = relationship("User", back_populates="team_memberships")

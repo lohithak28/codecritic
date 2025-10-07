@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -6,108 +6,69 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Plus, Users, Settings, MoreVertical, Mail, UserCheck, UserX, Clock, CheckCircle, XCircle, Code, GitBranch, BarChart3, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Users, AlertCircle, BarChart3, Trash2, Loader2 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { useToast } from '@/hooks/use-toast';
+import { teamAPI } from '../services/api';
 
-const Teams = () => {
+interface TeamMember {
+  id: number;
+  user_id: number;
+  name: string;
+  email: string;
+  status: string;
+  joined_at: string;
+  accepted: number;
+  rejected: number;
+  total_sessions: number;
+}
+
+interface Team {
+  id: number;
+  name: string;
+  leader: {
+    name: string;
+    email: string;
+  };
+}
+
+const Teams: React.FC = () => {
   const [memberCount, setMemberCount] = useState('1');
   const [memberEmails, setMemberEmails] = useState(['']);
-  const [showAddMembers, setShowAddMembers] = useState(true); // Show modal by default
+  const [showAddMembers, setShowAddMembers] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState<number | null>(null);
-  const [teamMembers, setTeamMembers] = useState([
-    {
-      id: 1,
-      name: 'John Doe',
-      email: 'john@company.com',
-      status: 'active',
-      accepted: 12,
-      rejected: 3,
-      timeSpent: '24.5h',
-      joinedAt: '2024-01-10'
-    },
-    {
-      id: 2,
-      name: 'Jane Smith',
-      email: 'jane@company.com',
-      status: 'active',
-      accepted: 18,
-      rejected: 2,
-      timeSpent: '31.2h',
-      joinedAt: '2024-01-08'
-    },
-    {
-      id: 3,
-      name: 'Mike Johnson',
-      email: 'mike@company.com',
-      status: 'pending',
-      accepted: 0,
-      rejected: 0,
-      timeSpent: '0h',
-      joinedAt: '2024-01-15'
-    }
-  ]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [team, setTeam] = useState<Team | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [inviting, setInviting] = useState(false);
   const { toast } = useToast();
-  
-  const teamLeadEmail = 'teamlead@company.com';
 
-  const mockSubmissions = [
-    {
-      id: 1,
-      user: 'John Doe',
-      title: 'Login Authentication Fix',
-      language: 'JavaScript',
-      submittedAt: '2024-01-15 14:30',
-      status: 'pending',
-      linesOfCode: 45,
-      severity: 'medium',
-      timeSpent: '2.5h'
-    },
-    {
-      id: 2,
-      user: 'Jane Smith',
-      title: 'Database Query Optimization',
-      language: 'Python',
-      submittedAt: '2024-01-15 12:15',
-      status: 'accepted',
-      linesOfCode: 78,
-      severity: 'low',
-      timeSpent: '1.2h'
-    },
-    {
-      id: 3,
-      user: 'Mike Johnson',
-      title: 'API Response Handler',
-      language: 'TypeScript',
-      submittedAt: '2024-01-15 10:45',
-      status: 'rejected',
-      linesOfCode: 32,
-      severity: 'high',
-      timeSpent: '3.1h'
-    },
-    {
-      id: 4,
-      user: 'Sarah Wilson',
-      title: 'React Component Refactor',
-      language: 'JSX',
-      submittedAt: '2024-01-14 16:20',
-      status: 'accepted',
-      linesOfCode: 156,
-      severity: 'low',
-      timeSpent: '4.0h'
-    },
-    {
-      id: 5,
-      user: 'David Brown',
-      title: 'Security Vulnerability Fix',
-      language: 'Java',
-      submittedAt: '2024-01-14 11:30',
-      status: 'pending',
-      linesOfCode: 89,
-      severity: 'critical',
-      timeSpent: '5.5h'
+  useEffect(() => {
+    loadTeamData();
+  }, []);
+
+  const loadTeamData = async () => {
+    try {
+      setLoading(true);
+      const data = await teamAPI.getMyTeam();
+      setTeam(data.team);
+      setTeamMembers(data.members || []);
+      
+      // Show add members modal if no team exists yet
+      if (!data.team) {
+        setShowAddMembers(true);
+      }
+    } catch (error: any) {
+      console.error('Failed to load team:', error);
+      toast({
+        title: "Error",
+        description: "Failed to load team data",
+        variant: "destructive"
+      });
+    } finally {
+      setLoading(false);
     }
-  ];
+  };
 
   const handleMemberCountChange = (value: string) => {
     setMemberCount(value);
@@ -121,75 +82,122 @@ const Teams = () => {
     setMemberEmails(newEmails);
   };
 
-  const handleSendInvitations = () => {
-    const validEmails = memberEmails.filter(email => email.trim());
-    if (validEmails.length === 0) return;
-    const nextId = teamMembers.length ? Math.max(...teamMembers.map(m => m.id)) + 1 : 1;
-    const newMembers = validEmails.map((email, i) => ({
-      id: nextId + i,
-      name: `Developer ${nextId + i}`,
-      email,
-      status: 'active',
-      accepted: Math.floor(Math.random() * 20) + 1,
-      rejected: Math.floor(Math.random() * 5),
-      timeSpent: (Math.random() * 40 + 5).toFixed(1) + 'h',
-      joinedAt: new Date().toISOString().slice(0, 10)
-    }));
-    setTeamMembers(prev => [...prev, ...newMembers]);
-    toast({
-      title: "Invitations Sent",
-      description: `Team invitations sent to ${validEmails.length} members`,
-    });
-    setMemberEmails(['']);
-    setMemberCount('1');
-    setShowAddMembers(false);
-  };
-  // Simulate acceptance for pending members
-  const handleAcceptMember = (memberId: number) => {
-    setTeamMembers(prev => prev.map(m => m.id === memberId ? {
-      ...m,
-      status: 'active',
-      accepted: Math.floor(Math.random() * 20) + 1,
-      rejected: Math.floor(Math.random() * 5),
-      timeSpent: (Math.random() * 40 + 5).toFixed(1) + 'h'
-    } : m));
-    toast({
-      title: "Member Accepted",
-      description: "Team member has accepted the invitation.",
-    });
+  const handleSendInvitations = async () => {
+    const validEmails = memberEmails.filter(email => email.trim() && email.includes('@'));
+    
+    if (validEmails.length === 0) {
+      toast({
+        title: "Error",
+        description: "Please enter at least one valid email",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      setInviting(true);
+      const result = await teamAPI.inviteMembers(validEmails);
+      
+      if (result.invited.length > 0) {
+        toast({
+          title: "Invitations Sent",
+          description: `Successfully sent ${result.invited.length} invitation(s)`,
+        });
+      }
+      
+      if (result.failed.length > 0) {
+        const failedMessages = result.failed.map((f: any) => 
+          `${f.email}: ${f.reason}`
+        ).join('\n');
+        
+        toast({
+          title: "Some Invitations Failed",
+          description: failedMessages,
+          variant: "destructive"
+        });
+      }
+      
+      // Reload team data
+      await loadTeamData();
+      
+      // Reset form
+      setMemberEmails(['']);
+      setMemberCount('1');
+      setShowAddMembers(false);
+      
+    } catch (error: any) {
+      console.error('Failed to send invitations:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to send invitations",
+        variant: "destructive"
+      });
+    } finally {
+      setInviting(false);
+    }
   };
 
-  const handleRemoveMember = (memberId: number) => {
-    setTeamMembers(prev => prev.filter(member => member.id !== memberId));
-    toast({
-      title: "Member Removed",
-      description: "Team member has been removed successfully",
-    });
+  const handleRemoveMember = async (memberId: number) => {
+    if (!confirm('Are you sure you want to remove this member?')) {
+      return;
+    }
+
+    try {
+      await teamAPI.removeMember(memberId);
+      
+      toast({
+        title: "Member Removed",
+        description: "Team member has been removed successfully",
+      });
+      
+      // Reload team data
+      await loadTeamData();
+      
+    } catch (error: any) {
+      console.error('Failed to remove member:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to remove member",
+        variant: "destructive"
+      });
+    }
   };
 
   const toggleAnalytics = (memberId: number) => {
     setShowAnalytics(showAnalytics === memberId ? null : memberId);
   };
 
-  const getAnalyticsData = (member: any) => {
+  const getAnalyticsData = (member: TeamMember) => {
     return [
       { name: 'Accepted', value: member.accepted, color: '#10b981' },
       { name: 'Rejected', value: member.rejected, color: '#ef4444' }
     ];
   };
 
-  const getTimeData = (member: any) => {
+  const getTimeData = (member: TeamMember) => {
+    // Calculate approximate time based on sessions (assuming 30 min per session)
+    const hours = member.total_sessions * 0.5;
     return [
-      { name: 'Time Spent', hours: parseFloat(member.timeSpent.replace('h', '')) }
+      { name: 'Time Spent', hours: parseFloat(hours.toFixed(1)) }
     ];
   };
 
-  const handleReviewSubmission = (id: number, action: 'accept' | 'reject') => {
-    toast({
-      title: `Submission ${action}ed`,
-      description: `Code submission has been ${action}ed successfully`,
-    });
+  const calculateSuccessRate = (member: TeamMember) => {
+    const total = member.accepted + member.rejected;
+    if (total === 0) return 0;
+    return Math.round((member.accepted / total) * 100);
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex items-center gap-2">
+          <Loader2 className="w-6 h-6 animate-spin" />
+          <span>Loading team data...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -205,13 +213,16 @@ const Teams = () => {
             </Link>
             <div className="flex items-center space-x-2">
               <Users className="w-6 h-6 text-primary" />
-              <h1 className="text-xl font-semibold">Team Lead Dashboard</h1>
+              <h1 className="text-xl font-semibold">Team Management</h1>
             </div>
           </div>
           <div className="flex items-center space-x-4">
-            <div className="text-sm text-muted-foreground">
-              Team Lead: <span className="font-medium text-foreground">{teamLeadEmail}</span>
-            </div>
+            {team && (
+              <div className="text-sm text-muted-foreground">
+                Team Leader: <span className="font-medium text-foreground">{team.leader.name}</span>
+                <span className="text-xs ml-1">({team.leader.email})</span>
+              </div>
+            )}
             <Button onClick={() => setShowAddMembers(true)} size="sm">
               <Plus className="w-4 h-4 mr-2" />
               Add Members
@@ -222,10 +233,15 @@ const Teams = () => {
 
       <main className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h2 className="text-2xl font-bold text-foreground mb-2">Team Lead Dashboard</h2>
-          <p className="text-muted-foreground">Review team submissions and manage member performance</p>
+          <h2 className="text-2xl font-bold text-foreground mb-2">
+            {team ? team.name : 'Create Your Team'}
+          </h2>
+          <p className="text-muted-foreground">
+            {team 
+              ? 'Manage your team members and view their performance metrics' 
+              : 'Invite team members to start collaborating on code reviews'}
+          </p>
         </div>
-
 
         {/* Add Members Modal */}
         {showAddMembers && (
@@ -233,7 +249,9 @@ const Teams = () => {
             <Card className="w-full max-w-md">
               <CardHeader>
                 <CardTitle>Add Team Members</CardTitle>
-                <CardDescription>Select number of members and enter their emails</CardDescription>
+                <CardDescription>
+                  Enter email addresses of team members. They must be registered users.
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
@@ -265,10 +283,25 @@ const Teams = () => {
                 </div>
                 
                 <div className="flex gap-2 pt-4">
-                  <Button onClick={handleSendInvitations} className="flex-1">
-                    Send Invitations
+                  <Button 
+                    onClick={handleSendInvitations} 
+                    className="flex-1"
+                    disabled={inviting}
+                  >
+                    {inviting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Sending...
+                      </>
+                    ) : (
+                      'Send Invitations'
+                    )}
                   </Button>
-                  <Button variant="outline" onClick={() => setShowAddMembers(false)}>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => setShowAddMembers(false)}
+                    disabled={inviting}
+                  >
                     Cancel
                   </Button>
                 </div>
@@ -278,113 +311,165 @@ const Teams = () => {
         )}
 
         {/* Team Members List */}
-        <div className="space-y-6">
-          <div>
-            <h2 className="text-2xl font-bold text-foreground mb-2">Team Members</h2>
-            <p className="text-muted-foreground">Manage your team members and view their analytics</p>
-          </div>
+        {teamMembers.length === 0 ? (
+          <Card>
+            <CardContent className="py-12 text-center">
+              <Users className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-semibold mb-2">No Team Members Yet</h3>
+              <p className="text-muted-foreground mb-4">
+                Start by inviting team members to collaborate on code reviews
+              </p>
+              <Button onClick={() => setShowAddMembers(true)}>
+                <Plus className="w-4 h-4 mr-2" />
+                Add Members
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold text-foreground mb-2">Team Members</h2>
+              <p className="text-muted-foreground">
+                {teamMembers.filter(m => m.status === 'accepted').length} active members, 
+                {' '}{teamMembers.filter(m => m.status === 'pending').length} pending invitations
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {teamMembers.map((member) => (
-              <Card key={member.id} className="hover:shadow-md transition-shadow">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="text-lg">{member.name}</CardTitle>
-                      <p className="text-sm text-muted-foreground">{member.email}</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {teamMembers.map((member) => (
+                <Card key={member.id} className="hover:shadow-md transition-shadow">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0">
+                        <CardTitle className="text-lg truncate">{member.name}</CardTitle>
+                        <p className="text-sm text-muted-foreground truncate">{member.email}</p>
+                      </div>
+                      <Badge variant={member.status === 'accepted' ? 'default' : 'secondary'}>
+                        {member.status}
+                      </Badge>
                     </div>
-                    <Badge variant={member.status === 'active' ? 'default' : 'secondary'}>
-                      {member.status}
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {/* All members are active, show analytics/remove immediately */}
-                  {showAnalytics === member.id && (
-                    <div className="space-y-4">
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="h-32">
-                          <h4 className="text-sm font-medium mb-2 text-center">Submissions</h4>
-                          <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                              <Pie
-                                data={getAnalyticsData(member)}
-                                cx="50%"
-                                cy="50%"
-                                innerRadius={20}
-                                outerRadius={40}
-                                dataKey="value"
-                              >
-                                {getAnalyticsData(member).map((entry, index) => (
-                                  <Cell key={`cell-${index}`} fill={entry.color} />
-                                ))}
-                              </Pie>
-                              <Tooltip />
-                            </PieChart>
-                          </ResponsiveContainer>
-                        </div>
-                        <div className="h-32">
-                          <h4 className="text-sm font-medium mb-2 text-center">Time Spent</h4>
-                          <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={getTimeData(member)}>
-                              <CartesianGrid strokeDasharray="3 3" />
-                              <XAxis dataKey="name" hide />
-                              <YAxis hide />
-                              <Tooltip />
-                              <Bar dataKey="hours" fill="#3b82f6" />
-                            </BarChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
-                          <p className="font-semibold text-green-600">{member.accepted}</p>
-                          <p className="text-xs text-muted-foreground">Accepted</p>
-                        </div>
-                        <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
-                          <p className="font-semibold text-red-600">{member.rejected}</p>
-                          <p className="text-xs text-muted-foreground">Rejected</p>
-                        </div>
-                      </div>
-                      <div className="text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
-                        <p className="font-semibold text-blue-600">{member.timeSpent}</p>
-                        <p className="text-xs text-muted-foreground">Time Spent</p>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-xs text-muted-foreground">
-                          Success Rate: <span className="font-medium text-foreground">
-                            {Math.round((member.accepted / (member.accepted + member.rejected)) * 100)}%
-                          </span>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {member.status === 'pending' ? (
+                      <div className="text-center py-4">
+                        <AlertCircle className="w-8 h-8 mx-auto text-yellow-500 mb-2" />
+                        <p className="text-sm text-muted-foreground">
+                          Waiting for member to accept invitation
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Invited: {new Date(member.joined_at).toLocaleDateString()}
                         </p>
                       </div>
+                    ) : (
+                      <>
+                        {showAnalytics === member.id && (
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-2 gap-4">
+                              <div className="h-32">
+                                <h4 className="text-sm font-medium mb-2 text-center">Submissions</h4>
+                                <ResponsiveContainer width="100%" height="100%">
+                                  <PieChart>
+                                    <Pie
+                                      data={getAnalyticsData(member)}
+                                      cx="50%"
+                                      cy="50%"
+                                      innerRadius={20}
+                                      outerRadius={40}
+                                      dataKey="value"
+                                    >
+                                      {getAnalyticsData(member).map((entry, index) => (
+                                        <Cell key={`cell-${index}`} fill={entry.color} />
+                                      ))}
+                                    </Pie>
+                                    <Tooltip />
+                                  </PieChart>
+                                </ResponsiveContainer>
+                              </div>
+                              <div className="h-32">
+                                <h4 className="text-sm font-medium mb-2 text-center">Sessions</h4>
+                                <ResponsiveContainer width="100%" height="100%">
+                                  <BarChart data={[{ sessions: member.total_sessions }]}>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="name" hide />
+                                    <YAxis hide />
+                                    <Tooltip />
+                                    <Bar dataKey="sessions" fill="#3b82f6" />
+                                  </BarChart>
+                                </ResponsiveContainer>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4 text-sm">
+                              <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
+                                <p className="font-semibold text-green-600">{member.accepted}</p>
+                                <p className="text-xs text-muted-foreground">Accepted</p>
+                              </div>
+                              <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
+                                <p className="font-semibold text-red-600">{member.rejected}</p>
+                                <p className="text-xs text-muted-foreground">Rejected</p>
+                              </div>
+                            </div>
+                            <div className="text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
+                              <p className="font-semibold text-blue-600">{member.total_sessions}</p>
+                              <p className="text-xs text-muted-foreground">Total Sessions</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-xs text-muted-foreground">
+                                Success Rate: <span className="font-medium text-foreground">
+                                  {calculateSuccessRate(member)}%
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                        
+                        {!showAnalytics || showAnalytics !== member.id ? (
+                          <div className="grid grid-cols-3 gap-2 text-center text-sm">
+                            <div>
+                              <p className="font-semibold text-green-600">{member.accepted}</p>
+                              <p className="text-xs text-muted-foreground">Accepted</p>
+                            </div>
+                            <div>
+                              <p className="font-semibold text-red-600">{member.rejected}</p>
+                              <p className="text-xs text-muted-foreground">Rejected</p>
+                            </div>
+                            <div>
+                              <p className="font-semibold text-blue-600">{member.total_sessions}</p>
+                              <p className="text-xs text-muted-foreground">Sessions</p>
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                    
+                    <div className="flex gap-2 pt-2">
+                      {member.status === 'accepted' && (
+                        <Button 
+                          size="sm" 
+                          variant={showAnalytics === member.id ? "default" : "outline"} 
+                          className="flex-1"
+                          onClick={() => toggleAnalytics(member.id)}
+                        >
+                          <BarChart3 className="w-4 h-4 mr-1" />
+                          {showAnalytics === member.id ? 'Hide' : 'Analytics'}
+                        </Button>
+                      )}
+                      <Button 
+                        size="sm" 
+                        variant="destructive" 
+                        onClick={() => handleRemoveMember(member.id)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
                     </div>
-                  )}
-                  <div className="flex gap-2 pt-2">
-                    <Button 
-                      size="sm" 
-                      variant={showAnalytics === member.id ? "default" : "outline"} 
-                      className="flex-1"
-                      onClick={() => toggleAnalytics(member.id)}
-                    >
-                      <BarChart3 className="w-4 h-4 mr-1" />
-                      Analytics
-                    </Button>
-                    <Button 
-                      size="sm" 
-                      variant="destructive" 
-                      onClick={() => handleRemoveMember(member.id)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center">
-                    Joined: {member.joinedAt}
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
+                    <p className="text-xs text-muted-foreground text-center">
+                      {member.status === 'pending' ? 'Invited' : 'Joined'}: {new Date(member.joined_at).toLocaleDateString()}
+                    </p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </main>
     </div>
   );

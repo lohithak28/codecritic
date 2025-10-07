@@ -37,6 +37,9 @@ from fastapi import Query
 import secrets
 from worker.tasks import process_review_task, train_on_rejection
 from fastapi.responses import RedirectResponse
+from app.gemini_client import is_supported_file, detect_language_from_extension, get_modified_code # <--- Make sure 'get_modified_code' is here!
+import tempfile
+import platform
 load_dotenv()
 
 app = FastAPI(title="CodeCritic - API")
@@ -506,7 +509,21 @@ def list_sessions(project_id: int, db: Session = Depends(get_db), current_user: 
 @app.options("/api/reviews/start-files")
 async def options_start_review_files():
     return {"message": "CORS preflight check successful."}
+# In your main.py or wherever your FastAPI app is created
+from app.services.review_service import cleanup_service
 
+@app.on_event("startup")
+async def startup_cleanup():
+    """Clean up any old temp directories on startup"""
+    temp_parent = Path(tempfile.gettempdir()) / "codecritic_repos"
+    if temp_parent.exists():
+        # Clean up directories older than 1 hour on startup
+        current_time = datetime.now()
+        for dir_path in temp_parent.iterdir():
+            if dir_path.is_dir():
+                dir_time = datetime.fromtimestamp(dir_path.stat().st_mtime)
+                if current_time - dir_time > timedelta(hours=1):
+                    cleanup_service._safe_remove_tree(str(dir_path))
 # --- Review Submission Endpoints ---
 @app.post("/api/reviews/start-text", response_model=dict)
 def start_review_text(payload: dict = Body(...), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
@@ -569,60 +586,6 @@ async def start_review_files(
 
     return {"session_id": session.id, "file_ids": file_ids, "message": "Files submitted."}
 
-@app.post("/api/reviews/start-github", response_model=dict)
-async def start_review_github(payload: dict = Body(...), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    """
-    Start review with GitHub repository - supports all languages
-    """
-    repo_url = payload.get("repo_url") or payload.get("github_url") or payload.get("githubUrl")
-    project_id = payload.get("project_id")
-    branch = payload.get("branch", "main")
-
-    if not repo_url:
-        raise HTTPException(status_code=400, detail="GitHub URL is required.")
-
-    session = crud.create_review_session(db, project_id, initiator_id=current_user.id, branch=branch)
-
-    try:
-        temp_dir = f"/tmp/repos/{session.id}"
-        if os.path.exists(temp_dir):
-            shutil.rmtree(temp_dir)
-        git.Repo.clone_from(repo_url, temp_dir)
-
-        file_count = 0
-        for root, dirs, files in os.walk(temp_dir):
-            for file in files:
-                if is_supported_file(file):
-                    file_count += 1
-                    file_path = os.path.join(root, file)
-                    relative_path = os.path.relpath(file_path, temp_dir)
-                    
-                    language = detect_language_from_extension(file)
-                    
-                    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                        file_content = f.read()
-                    
-                    crud.add_file_blob(
-                        db,
-                        session_id=session.id,
-                        path=relative_path,
-                        language=language,
-                        content=file_content,
-                        lines_count=len(file_content.splitlines())
-                    )
-        
-        db.commit()
-        process_review_task.delay(session.id)
-
-        return {
-            "session_id": session.id, 
-            "message": f"GitHub repository cloned. {file_count} files queued for review."
-        }
-        
-    except git.exc.GitCommandError as e:
-        raise HTTPException(status_code=400, detail=f"Failed to clone repository: {str(e)}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"An error occurred: {str(e)}")
 
 @app.post("/review/snippet")
 async def review_snippet(code: str = Form(...), language: str = Form("python")):
@@ -676,7 +639,33 @@ def add_peer_reviewer(session_id: int, payload: dict = Body(...), db: Session = 
     peer = crud.add_peer_reviewer(db, session_id, user.id)
     
     return {"message": f"Peer reviewer {user.email} invited", "peer_id": peer.id}
+def get_system_temp_dir():
+    """Get system-appropriate temp directory"""
+    system = platform.system()
+    if system == "Windows":
+        return Path(tempfile.gettempdir()) / "codecritic" / "repos"
+    else:
+        return Path("/tmp") / "codecritic" / "repos"
 
+def ensure_temp_dir():
+    """Ensure temp directory exists with proper permissions"""
+    system = platform.system()
+    if system == "Windows":
+        temp_dir = Path(tempfile.gettempdir()) / "codecritic" / "repos"
+    else:
+        temp_dir = Path("/tmp") / "codecritic" / "repos"
+    
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    return temp_dir
+
+def cleanup_temp_dir(session_id: int):
+    """Clean up temporary directory for session"""
+    temp_dir = get_system_temp_dir() / str(session_id)
+    if temp_dir.exists():
+        try:
+            shutil.rmtree(temp_dir)
+        except Exception as e:
+            print(f"Warning: Could not cleanup temp dir {temp_dir}: {e}")
 # Accept peer reviewer
 @app.post("/api/sessions/{session_id}/peer/{peer_id}/accept")
 def accept_peer_reviewer(session_id: int, peer_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
@@ -785,7 +774,35 @@ def activate_session(
 def list_suggestions(session_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     s = crud.get_suggestions_for_session(db, session_id)
     return s
-
+@app.get("/api/sessions/{session_id}")
+def get_session_status(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get session status and details"""
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    total_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id
+    ).scalar()
+    
+    total_files = db.query(func.count(models.FileBlob.id)).filter(
+        models.FileBlob.session_id == session_id
+    ).scalar()
+    
+    return {
+        "id": session.id,
+        "status": session.status.value,
+        "total_files": total_files,
+        "total_suggestions": total_suggestions,
+        "created_at": session.created_at.isoformat()
+    }
 @app.post("/api/suggestions/{suggestion_id}/action")
 def suggestion_action(
     suggestion_id: int,
@@ -886,13 +903,36 @@ async def submit_review(
         db.commit()
         db.refresh(submission)
     
-    if review_type == "file":
+    # In app/main.py, replace the logic block from where you find/create the submission:
+
+    # Use crud function to get or create submission
+    # ASSUMPTION: crud.get_or_create_submission is implemented in crud.py
+    submission = crud.get_or_create_submission(db, session_id, review_type)
+    submission.submission_metadata = metadata # Update metadata 
+    db.commit()
+    db.refresh(submission) # Refresh to ensure the object is up to date
+
+    if review_type == "file" or review_type == "snippet":
         file_name = metadata.get("fileName", "code.txt")
-        language = metadata.get("language")
+        language = payload.get("language") or metadata.get("language") # Use payload or metadata
         
         # Auto-detect language if not provided
         if not language:
             language = detect_language_from_extension(file_name)
+        
+        # IMPORTANT: Clear previous file blobs for this submission. 
+        # This prevents duplicate files in the DB on re-submission.
+            try:
+    # Replace the existing delete() call with this try/except block
+                db.query(FileBlob).filter(
+                    FileBlob.submission_id == submission_id
+                ).delete(synchronize_session=False)
+                db.commit()
+                print(f"[DEBUG] Successfully cleaned up submission {submission_id}")
+            except Exception as e:
+                db.rollback()
+                print(f"[CLEANUP WARNING] Could not fully clean up submission {submission_id}: {e}")
+    # Don't raise the exception - this prevents the 500 error
         
         file_blob = crud.add_file_blob(
             db,
@@ -900,20 +940,21 @@ async def submit_review(
             path=file_name,
             language=language,
             content=content,
-            lines_count=len(content.splitlines())
+            lines_count=len(content.splitlines()),
+            submission_id=submission.id # Ensure submission ID is passed
         )
-        file_blob.submission_id = submission.id
-        db.commit()
         
         process_review_task.delay(session_id)
         
         return {
+            "success": True,
             "message": "Code submitted for review",
             "session_id": session_id,
             "submission_id": submission.id,
             "file_id": file_blob.id
         }
     
+    # ... (rest of the /api/reviews/submit logic for repo/folder placeholders)
     elif review_type == "repo":
         try:
             temp_dir = f"/tmp/repos/{session_id}"
@@ -988,61 +1029,73 @@ async def submit_review(
 @app.post("/api/sessions/{session_id}/apply-modifications")
 async def apply_modifications(
     session_id: int,
+    payload: dict = Body(...),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Apply accepted/rejected suggestions and get modified code
+    Apply accepted/rejected suggestions and get modified code for a specific file
     """
-    suggestions = db.query(models.Suggestion).filter(
-        models.Suggestion.session_id == session_id
-    ).all()
+    file_id = payload.get('file_id')
+    accepted_suggestions = payload.get('accepted_suggestions', [])
+    rejected_suggestions = payload.get('rejected_suggestions', [])
     
-    if not suggestions:
-        raise HTTPException(status_code=404, detail="No suggestions found")
+    if not file_id:
+        raise HTTPException(status_code=400, detail="file_id is required")
     
-    file_id = suggestions[0].file_id
     file_blob = db.query(models.FileBlob).filter(
-        models.FileBlob.id == file_id
+        models.FileBlob.id == file_id,
+        models.FileBlob.session_id == session_id
     ).first()
     
     if not file_blob:
-        raise HTTPException(status_code=404, detail="Original file not found")
+        raise HTTPException(status_code=404, detail="File not found")
     
-    accepted = [
-        {
-            "message": s.message,
-            "line_number": s.line_number,
-            "explanation": s.explanation or ""
+    # If no accepted suggestions, return original code
+    if not accepted_suggestions:
+        return {
+            "original_code": file_blob.content,
+            "modified_code": file_blob.content,
+            "accepted_count": 0,
+            "rejected_count": len(rejected_suggestions)
         }
-        for s in suggestions if s.state == models.SuggestionState.ACCEPTED
-    ]
-    
-    rejected = [
-        {
-            "message": s.message,
-            "line_number": s.line_number,
-            "explanation": s.explanation or ""
-        }
-        for s in suggestions if s.state == models.SuggestionState.REJECTED
-    ]
     
     from app.gemini_client import get_modified_code
+    
+    accepted_for_api = [
+        {
+            "message": s.get('message', ''),
+            "line_number": s.get('line_number', 1),
+            "explanation": s.get('explanation', ''),
+            "suggested_code": s.get('suggested_code', '')
+        }
+        for s in accepted_suggestions
+    ]
+    
+    rejected_for_api = [
+        {
+            "message": s.get('message', ''),
+            "line_number": s.get('line_number', 1),
+            "explanation": s.get('explanation', '')
+        }
+        for s in rejected_suggestions
+    ]
     
     modified_code = get_modified_code(
         original_code=file_blob.content,
         language=file_blob.language,
-        accepted_suggestions=accepted,
-        rejected_suggestions=rejected
+        accepted_suggestions=accepted_for_api,
+        rejected_suggestions=rejected_for_api
     )
     
     return {
         "original_code": file_blob.content,
         "modified_code": modified_code,
-        "accepted_count": len(accepted),
-        "rejected_count": len(rejected)
+        "accepted_count": len(accepted_suggestions),
+        "rejected_count": len(rejected_suggestions),
+        "file_path": file_blob.path,
+        "language": file_blob.language
     }
-
 # ============= PEER REVIEWER ENDPOINTS =============
 
 @app.get("/api/sessions/{session_id}/peers")
@@ -1183,7 +1236,347 @@ def delete_session(
     db.commit()
     
     return {"message": "Session deleted successfully"}
+# Add after the existing peer reviewer endpoints
 
+# ============= TEAM MANAGEMENT ENDPOINTS =============
+
+@app.post("/api/teams/invite")
+def invite_team_members(
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Invite multiple members to team"""
+    emails = payload.get("emails", [])
+    
+    if not emails:
+        raise HTTPException(status_code=400, detail="No emails provided")
+    
+    # Get or create team
+    team = crud.get_team_by_leader(db, current_user.id)
+    
+    if not team:
+        team = crud.create_team(
+            db,
+            f"{current_user.username}'s Team",
+            current_user.id
+        )
+    
+    invited_members = []
+    failed_invites = []
+    
+    for email in emails:
+        if not email or not email.strip():
+            continue
+            
+        user = crud.get_user_by_email(db, email.strip())
+        
+        if not user:
+            failed_invites.append({
+                "email": email,
+                "reason": "User not found. They need to sign up first."
+            })
+            continue
+        
+        if user.id == current_user.id:
+            failed_invites.append({
+                "email": email,
+                "reason": "Cannot invite yourself"
+            })
+            continue
+        
+        # Check if already invited
+        existing = db.query(models.TeamMember).filter(
+            models.TeamMember.team_id == team.id,
+            models.TeamMember.user_id == user.id
+        ).first()
+        
+        if existing:
+            failed_invites.append({
+                "email": email,
+                "reason": "Already invited",
+                "status": existing.status
+            })
+            continue
+        
+        # Create team member invitation
+        crud.add_team_member(db, team.id, user.id, "pending")
+        
+        # Send email invitation (optional)
+        try:
+            send_team_invitation_email(user.email, current_user.username, team.name)
+        except Exception as e:
+            print(f"Failed to send email to {email}: {e}")
+        
+        invited_members.append({
+            "email": email,
+            "user_id": user.id,
+            "name": user.full_name or user.username
+        })
+    
+    return {
+        "invited": invited_members,
+        "failed": failed_invites,
+        "team_id": team.id
+    }
+
+@app.get("/api/teams/my-team")
+def get_my_team(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get team where user is leader"""
+    team = crud.get_team_by_leader(db, current_user.id)
+    
+    if not team:
+        return {"team": None, "members": []}
+    
+    members = crud.get_team_members(db, team.id)
+    
+    member_data = []
+    for member in members:
+        user = member.user
+        
+        # Get metrics for this user
+        total_sessions = db.query(func.count(models.ReviewSession.id)).filter(
+            models.ReviewSession.initiator_id == user.id
+        ).scalar()
+        
+        accepted = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.user_id == user.id,
+            models.Suggestion.state == models.SuggestionState.accepted
+        ).scalar()
+        
+        rejected = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.user_id == user.id,
+            models.Suggestion.state == models.SuggestionState.rejected
+        ).scalar()
+        
+        member_data.append({
+            "id": member.id,
+            "user_id": user.id,
+            "name": user.full_name or user.username,
+            "email": user.email,
+            "status": member.status,
+            "joined_at": member.joined_at.isoformat(),
+            "accepted": accepted or 0,
+            "rejected": rejected or 0,
+            "total_sessions": total_sessions or 0
+        })
+    
+    return {
+        "team": {
+            "id": team.id,
+            "name": team.name,
+            "leader": {
+                "name": current_user.full_name or current_user.username,
+                "email": current_user.email
+            }
+        },
+        "members": member_data
+    }
+
+@app.get("/api/teams/invitations")
+def get_team_invitations(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get pending team invitations for current user"""
+    invitations = crud.get_user_team_invitations(db, current_user.id)
+    
+    invitation_data = []
+    for inv in invitations:
+        team = inv.team
+        leader = team.leader
+        
+        invitation_data.append({
+            "id": inv.id,
+            "team_id": team.id,
+            "team_name": team.name,
+            "leader_name": leader.full_name or leader.username,
+            "leader_email": leader.email,
+            "invited_at": inv.joined_at.isoformat()
+        })
+    
+    return {"invitations": invitation_data}
+
+@app.post("/api/teams/invitations/{invitation_id}/accept")
+def accept_team_invitation(
+    invitation_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Accept team invitation"""
+    invitation = db.query(models.TeamMember).filter(
+        models.TeamMember.id == invitation_id,
+        models.TeamMember.user_id == current_user.id
+    ).first()
+    
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    
+    crud.update_team_member_status(db, invitation_id, "accepted")
+    
+    return {"message": "Invitation accepted"}
+
+@app.post("/api/teams/invitations/{invitation_id}/reject")
+def reject_team_invitation(
+    invitation_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Reject team invitation"""
+    invitation = db.query(models.TeamMember).filter(
+        models.TeamMember.id == invitation_id,
+        models.TeamMember.user_id == current_user.id
+    ).first()
+    
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    
+    db.delete(invitation)
+    db.commit()
+    
+    return {"message": "Invitation rejected"}
+
+@app.delete("/api/teams/members/{member_id}")
+def remove_team_member(
+    member_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Remove member from team (leader only)"""
+    member = db.query(models.TeamMember).filter(
+        models.TeamMember.id == member_id
+    ).first()
+    
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    
+    # Verify current user is team leader
+    if member.team.leader_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only team leader can remove members")
+    
+    crud.remove_team_member(db, member_id)
+    
+    return {"message": "Member removed"}
+
+@app.get("/api/teams/members/{user_id}/metrics")
+def get_member_metrics(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get detailed metrics for a team member"""
+    team = crud.get_team_by_leader(db, current_user.id)
+    
+    if not team:
+        raise HTTPException(status_code=403, detail="Not a team leader")
+    
+    # Verify user is in team
+    member = db.query(models.TeamMember).filter(
+        models.TeamMember.team_id == team.id,
+        models.TeamMember.user_id == user_id,
+        models.TeamMember.status == "accepted"
+    ).first()
+    
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found in team")
+    
+    user = member.user
+    
+    # Get metrics
+    accepted = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == user_id,
+        models.Suggestion.state == models.SuggestionState.accepted
+    ).scalar()
+    
+    rejected = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == user_id,
+        models.Suggestion.state == models.SuggestionState.rejected
+    ).scalar()
+    
+    pending = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == user_id,
+        models.Suggestion.state == models.SuggestionState.pending
+    ).scalar()
+    
+    total_sessions = db.query(func.count(models.ReviewSession.id)).filter(
+        models.ReviewSession.initiator_id == user_id
+    ).scalar()
+    
+    return {
+        "user": {
+            "id": user.id,
+            "name": user.full_name or user.username,
+            "email": user.email
+        },
+        "metrics": {
+            "total_sessions": total_sessions or 0,
+            "accepted_count": accepted or 0,
+            "rejected_count": rejected or 0,
+            "pending_count": pending or 0,
+            "acceptance_rate": round(accepted / (accepted + rejected) * 100, 2) if (accepted + rejected) > 0 else 0
+        }
+    }
+# Add this endpoint in your main.py (after the team endpoints)
+
+@app.get("/api/invitations")
+def get_user_invitations_count(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get count of pending invitations for current user (for badge display)"""
+    # Count peer reviewer invitations
+    peer_invitations = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "pending"
+    ).count()
+    
+    # Count team invitations
+    team_invitations = db.query(models.TeamMember).filter(
+        models.TeamMember.user_id == current_user.id,
+        models.TeamMember.status == "pending"
+    ).count()
+    
+    return {
+        "count": peer_invitations + team_invitations,
+        "peer_invitations": peer_invitations,
+        "team_invitations": team_invitations
+    }
+# Email utility for team invitations
+# Email utility for team invitations
+def send_team_invitation_email(email, leader_name, team_name):
+    """Send team invitation email"""
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = EMAIL_USER
+        msg['To'] = email
+        msg['Subject'] = f"Team Invitation from {leader_name}"
+        
+        body = f"""
+        <html>
+        <body>
+            <h2>You've been invited to join a team!</h2>
+            <p><strong>{leader_name}</strong> has invited you to join their team: <strong>{team_name}</strong></p>
+            <p>Please log in to CodeCritic to accept or decline this invitation.</p>
+            <p><a href="http://127.0.0.1:3000/invitations">View Invitations</a></p>
+        </body>
+        </html>
+        """
+        
+        msg.attach(MIMEText(body, 'html'))
+        
+        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+        server.starttls()
+        server.login(EMAIL_USER, EMAIL_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        
+        return True
+    except Exception as e:
+        print(f"Error sending team invitation email: {e}")
+        return False
 # ============= SUGGESTION ACTION ENDPOINTS =============
 
 @app.post("/api/suggestions/{suggestion_id}/accept")
@@ -1200,7 +1593,7 @@ def accept_suggestion(
     if not suggestion:
         raise HTTPException(status_code=404, detail="Suggestion not found")
     
-    suggestion.state = models.SuggestionState.ACCEPTED
+    suggestion.state = models.SuggestionState.accepted
     suggestion.user_id = current_user.id
     suggestion.feedback_timestamp = datetime.utcnow()
     db.commit()
@@ -1283,6 +1676,343 @@ async def notify_review(payload: dict = Body(...)):
     })
     
     return {"status": "notified", "session_id": session_id}
+# Add this new endpoint to your app/main.py
 
+@app.post("/api/sessions/{session_id}/apply-modifications")
+async def apply_modifications(
+    session_id: int,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Apply accepted/rejected suggestions and get modified code for a specific file
+    """
+    file_id = payload.get('file_id')
+    accepted_suggestions = payload.get('accepted_suggestions', [])
+    rejected_suggestions = payload.get('rejected_suggestions', [])
+    
+    if not file_id:
+        raise HTTPException(status_code=400, detail="file_id is required")
+    
+    # Get the original file
+    file_blob = db.query(models.FileBlob).filter(
+        models.FileBlob.id == file_id,
+        models.FileBlob.session_id == session_id
+    ).first()
+    
+    if not file_blob:
+        raise HTTPException(status_code=404, detail="File not found")
+    
+    # If no accepted suggestions, return original code
+    if not accepted_suggestions:
+        return {
+            "original_code": file_blob.content,
+            "modified_code": file_blob.content,
+            "accepted_count": 0,
+            "rejected_count": len(rejected_suggestions)
+        }
+    
+    # Prepare suggestions for modification
+    from app.gemini_client import get_modified_code
+    
+    accepted_for_api = [
+        {
+            "message": s.get('message', ''),
+            "line_number": s.get('line_number', 1),
+            "explanation": s.get('explanation', '')
+        }
+        for s in accepted_suggestions
+    ]
+    
+    rejected_for_api = [
+        {
+            "message": s.get('message', ''),
+            "line_number": s.get('line_number', 1),
+            "explanation": s.get('explanation', '')
+        }
+        for s in rejected_suggestions
+    ]
+    
+    # Generate modified code
+    modified_code = get_modified_code(
+        original_code=file_blob.content,
+        language=file_blob.language,
+        accepted_suggestions=accepted_for_api,
+        rejected_suggestions=rejected_for_api
+    )
+    
+    return {
+        "original_code": file_blob.content,
+        "modified_code": modified_code,
+        "accepted_count": len(accepted_suggestions),
+        "rejected_count": len(rejected_suggestions),
+        "file_path": file_blob.path,
+        "language": file_blob.language
+    }
+
+
+@app.get("/api/sessions/{session_id}/code")
+def get_session_code(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Get all code files for a session
+    """
+    files = db.query(models.FileBlob).filter(
+        models.FileBlob.session_id == session_id
+    ).all()
+    
+    return {
+        "files": [{
+            "id": f.id,
+            "path": f.path,
+            "content": f.content,
+            "language": f.language,
+            "lines_count": f.lines_count
+        } for f in files]
+    }
+
+
+@app.post("/api/reviews/start-folder")
+async def start_review_folder(
+    project_id: int = Form(...),
+    branch: str = Form("main"),
+    session_id: int = Form(...),
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Start review with multiple files from a folder"""
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided")
+    
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # ✅ CREATE SUBMISSION RECORD (THIS WAS MISSING!)
+    submission = models.CodeSubmission(
+        session_id=session_id,
+        submission_type="folder",
+        submission_order=1,
+        submission_metadata={"file_count": len(files)}
+    )
+    db.add(submission)
+    db.commit()
+    db.refresh(submission)
+    
+    file_ids = []
+    
+    for file in files:
+        if not is_supported_file(file.filename):
+            continue
+            
+        language = detect_language_from_extension(file.filename)
+        
+        try:
+            contents = await file.read()
+            file_blob = crud.add_file_blob(
+                db,
+                session.id,
+                file.filename,
+                language,
+                contents.decode("utf-8", "ignore"),
+                lines_count=len(contents.splitlines()),
+                submission_id=submission.id  # ✅ LINK TO SUBMISSION
+            )
+            file_ids.append(file_blob.id)
+        except Exception as e:
+            print(f"Error processing file {file.filename}: {e}")
+            continue
+    
+    if not file_ids:
+        raise HTTPException(status_code=400, detail="No valid files could be processed")
+    
+    db.commit()
+    process_review_task.delay(session.id)  # This will now find the submission
+    
+    return {
+        "success": True,
+        "session_id": session.id,
+        "submission_id": submission.id,  # ✅ RETURN SUBMISSION ID
+        "file_ids": file_ids,
+        "files_processed": len(file_ids),
+        "message": f"{len(file_ids)} files submitted for review"
+    }
+@app.post("/api/reviews/validate-github")
+async def validate_github_repo(
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Validate GitHub repository URL before cloning
+    """
+    repo_url = payload.get("repo_url")
+    
+    if not repo_url:
+        raise HTTPException(status_code=400, detail="Repository URL is required")
+    
+    # Basic URL validation
+    if not repo_url.startswith(('https://github.com/', 'http://github.com/')):
+        raise HTTPException(
+            status_code=400, 
+            detail="Please provide a valid GitHub repository URL"
+        )
+    
+    try:
+        # Test if repository is accessible
+        response = http_requests.get(repo_url, timeout=10)
+        if response.status_code == 404:
+            raise HTTPException(status_code=400, detail="Repository not found")
+        elif response.status_code != 200:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Repository might be private or inaccessible (HTTP {response.status_code})"
+            )
+            
+        return {
+            "valid": True,
+            "message": "Repository URL is valid and accessible"
+        }
+        
+    except http_requests.exceptions.RequestException as e:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Cannot access repository: {str(e)}"
+        )
+@app.post("/api/reviews/start-github")
+async def start_review_github(
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Start review with GitHub repository - with proper Windows support and background cleanup
+    """
+    repo_url = payload.get("repo_url") or payload.get("github_url") or payload.get("githubUrl")
+    project_id = payload.get("project_id")
+    branch = payload.get("branch", "main")
+    session_id = payload.get("session_id")
+
+    if not repo_url:
+        raise HTTPException(status_code=400, detail="GitHub URL is required")
+    
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Session ID is required")
+
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # ✅ CREATE SUBMISSION RECORD
+    submission = models.CodeSubmission(
+        session_id=session_id,
+        submission_type="repo",
+        submission_order=1,
+        submission_metadata={"repo_url": repo_url, "branch": branch}
+    )
+    db.add(submission)
+    db.commit()
+    db.refresh(submission)
+
+    temp_dir = None
+    try:
+        from app.services.review_service import cleanup_service
+        base_temp_dir = ensure_temp_dir()
+        temp_dir = base_temp_dir / str(session.id)
+        
+        if temp_dir.exists():
+            old_dir = temp_dir.parent / f"{session.id}_old_{int(datetime.now().timestamp())}"
+            try:
+                temp_dir.rename(old_dir)
+                cleanup_service.schedule_cleanup(str(old_dir))
+            except Exception as e:
+                print(f"Warning: Could not rename old directory: {e}")
+                cleanup_service.schedule_cleanup(str(temp_dir))
+            temp_dir.mkdir(parents=True, exist_ok=True)
+        
+        print(f"Cloning repository {repo_url} to {temp_dir}")
+        git.Repo.clone_from(repo_url, str(temp_dir), branch=branch)
+        
+        file_count = 0
+        file_ids = []
+        
+        for root, dirs, files in os.walk(str(temp_dir)):
+            dirs[:] = [d for d in dirs if not d.startswith('.') and d not in ['node_modules', 'venv', '__pycache__', '.git']]
+            
+            for file in files:
+                if is_supported_file(file):
+                    file_path = os.path.join(root, file)
+                    relative_path = os.path.relpath(file_path, str(temp_dir))
+                    language = detect_language_from_extension(file)
+                    
+                    try:
+                        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                            file_content = f.read()
+                        
+                        # ✅ LINK TO SUBMISSION
+                        file_blob = crud.add_file_blob(
+                            db,
+                            session_id=session.id,
+                            path=relative_path,
+                            language=language,
+                            content=file_content,
+                            lines_count=len(file_content.splitlines()),
+                            submission_id=submission.id  # ✅ IMPORTANT
+                        )
+                        file_ids.append(file_blob.id)
+                        file_count += 1
+                    except Exception as e:
+                        print(f"Error processing file {relative_path}: {e}")
+                        continue
+        
+        db.commit()
+        
+        if file_count == 0:
+            raise HTTPException(status_code=400, detail="No supported code files found in repository")
+        
+        process_review_task.delay(session.id)
+
+        return {
+            "success": True,
+            "session_id": session.id,
+            "file_ids": file_ids,
+            "files_processed": file_count,
+            "message": f"GitHub repository cloned successfully. {file_count} files queued for review."
+        }
+        
+    except git.exc.GitCommandError as e:
+        error_msg = str(e)
+        if "Access is denied" in error_msg or "Permission denied" in error_msg:
+            detail = "Permission denied when accessing repository."
+        elif "not found" in error_msg.lower():
+            detail = "Repository not found."
+        elif "authentication" in error_msg.lower():
+            detail = "Authentication failed."
+        else:
+            detail = f"Failed to clone repository: {error_msg}"
+        
+        if temp_dir and temp_dir.exists():
+            cleanup_service.schedule_cleanup(str(temp_dir))
+        raise HTTPException(status_code=400, detail=detail)
+        
+    except Exception as e:
+        if temp_dir and temp_dir.exists():
+            cleanup_service.schedule_cleanup(str(temp_dir))
+        raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {str(e)}")
+        
+    else:
+        if temp_dir and temp_dir.exists():
+            cleanup_service.schedule_cleanup(str(temp_dir))
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)

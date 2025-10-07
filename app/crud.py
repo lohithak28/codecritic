@@ -625,3 +625,70 @@ def create_project(db: Session, name: str, repo_url: str, owner_id: int, descrip
     db.commit()
     db.refresh(project)
     return project
+# Add at the end of crud.py
+
+# ============= TEAM OPERATIONS =============
+
+def create_team(db: Session, team_name: str, leader_id: int):
+    """Create a new team"""
+    team = models.Team(
+        name=team_name,
+        leader_id=leader_id
+    )
+    db.add(team)
+    db.commit()
+    db.refresh(team)
+    return team
+
+def get_team_by_leader(db: Session, leader_id: int):
+    """Get team where user is leader"""
+    return db.query(models.Team).filter(
+        models.Team.leader_id == leader_id
+    ).first()
+
+def add_team_member(db: Session, team_id: int, user_id: int, status: str = "pending"):
+    """Add a member to team"""
+    member = models.TeamMember(
+        team_id=team_id,
+        user_id=user_id,
+        status=status
+    )
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return member
+
+def get_team_members(db: Session, team_id: int):
+    """Get all members of a team"""
+    return db.query(models.TeamMember).filter(
+        models.TeamMember.team_id == team_id
+    ).all()
+
+def get_user_team_invitations(db: Session, user_id: int):
+    """Get pending team invitations for user"""
+    return db.query(models.TeamMember).filter(
+        models.TeamMember.user_id == user_id,
+        models.TeamMember.status == "pending"
+    ).all()
+
+def update_team_member_status(db: Session, member_id: int, status: str):
+    """Update team member status"""
+    member = db.query(models.TeamMember).filter(
+        models.TeamMember.id == member_id
+    ).first()
+    if member:
+        member.status = status
+        db.commit()
+        db.refresh(member)
+    return member
+
+def remove_team_member(db: Session, member_id: int):
+    """Remove a team member"""
+    member = db.query(models.TeamMember).filter(
+        models.TeamMember.id == member_id
+    ).first()
+    if member:
+        db.delete(member)
+        db.commit()
+        return True
+    return False

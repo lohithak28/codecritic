@@ -1,10 +1,9 @@
 import { useState, useEffect } from 'react';
-import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus } from 'lucide-react';
+import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus, Download } from 'lucide-react';
 import { sessionAPI, submissionAPI, suggestionAPI, APIError } from '../services/api';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { AlertCircle } from 'lucide-react';
-
 
 type SubmissionMethod = 'snippet' | 'file' | 'folder' | 'github';
 
@@ -26,6 +25,21 @@ interface Suggestion {
     id: number;
     username: string;
   };
+}
+
+interface User {
+  id: number;
+  username: string;
+  email: string;
+}
+
+interface FileReview {
+  file_id: number;
+  file_path: string;
+  language: string;
+  original_code: string;
+  modified_code?: string;
+  suggestions: Suggestion[];
 }
 
 interface Session {
@@ -50,17 +64,18 @@ export default function SubmitCode() {
   const [searchParams] = useSearchParams();
   const urlSessionId = searchParams.get('session');
   
-  const [currentUser, setCurrentUser] = useState(null);
-  const [teams, setTeams] = useState([]);
-  const [invitations, setInvitations] = useState([]);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [activeMethod, setActiveMethod] = useState<SubmissionMethod>('snippet');
   const [toast, setToast] = useState<{ message: string; type: 'info' | 'success' | 'error' } | null>(null);
   const [sessionId, setSessionId] = useState<number | null>(urlSessionId ? parseInt(urlSessionId) : null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [submittedCode, setSubmittedCode] = useState<string>('');
+  const [singleFileModifiedCode, setSingleFileModifiedCode] = useState<string | null>(null);
+  const [fileReviews, setFileReviews] = useState<FileReview[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
+  const [isMultiFileSubmission, setIsMultiFileSubmission] = useState(false);
   const hasPendingSuggestions = suggestions.some(s => s.state === 'pending');
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectingSuggestionId, setRejectingSuggestionId] = useState<number | null>(null);
@@ -68,24 +83,24 @@ export default function SubmitCode() {
   const [rejectComment, setRejectComment] = useState('');
 
   const Toast = ({ message, type = 'info', onClose }: {
-  message: string;
-  type?: 'info' | 'success' | 'error';
-  onClose: () => void;
-}) => (
-  <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg ${
-    type === 'error' ? 'bg-red-500' : type === 'success' ? 'bg-green-500' : 'bg-blue-500'
-  } text-white z-50`}>
-    <div className="flex items-center gap-2">
-      <AlertCircle className="w-5 h-5" />
-      <span>{message}</span>
-      <button onClick={onClose} className="ml-4 text-white hover:text-gray-200">×</button>
+    message: string;
+    type?: 'info' | 'success' | 'error';
+    onClose: () => void;
+  }) => (
+    <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg ${
+      type === 'error' ? 'bg-red-500' : type === 'success' ? 'bg-green-500' : 'bg-blue-500'
+    } text-white z-50`}>
+      <div className="flex items-center gap-2">
+        <AlertCircle className="w-5 h-5" />
+        <span>{message}</span>
+        <button onClick={onClose} className="ml-4 text-white hover:text-gray-200">×</button>
+      </div>
     </div>
-  </div>
-);
+  );
 
   useEffect(() => {
     loadSessions();
-    loadUserData();  // Add this line
+    loadUserData();
   }, []);
 
   useEffect(() => {
@@ -115,18 +130,19 @@ export default function SubmitCode() {
       console.error('Failed to load sessions:', error);
     }
   };
-const loadUserData = async () => {
-  try {
-    const token = localStorage.getItem('token');
-    const userRes = await fetch('http://127.0.0.1:8000/api/users/me', {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const userData = await userRes.json();
-    setCurrentUser(userData.user);
-  } catch (error) {
-    console.error('Failed to load user:', error);
-  }
-};
+
+  const loadUserData = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const userRes = await fetch('http://127.0.0.1:8000/api/users/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const userData = await userRes.json();
+      setCurrentUser(userData.user);
+    } catch (error) {
+      console.error('Failed to load user:', error);
+    }
+  };
 
   const createSession = async () => {
     try {
@@ -147,45 +163,206 @@ const loadUserData = async () => {
     setShowResults(false);
     setSubmittedCode('');
     setSuggestions([]);
+    setFileReviews([]);
+    setSingleFileModifiedCode(null);
   };
 
-  const handleSubmissionComplete = async (code: string, newSessionId: number, fileId?: number) => {
+  const handleSubmissionComplete = async (code: string, newSessionId: number, fileId?: number, isMultiFile: boolean = false) => {
     setSubmittedCode(code);
     setSessionId(newSessionId);
+    setIsMultiFileSubmission(isMultiFile);
     setLoading(true);
     setShowResults(true);
     setSuggestions([]);
+    setFileReviews([]);
+    setSingleFileModifiedCode(null);
     
     setTimeout(() => pollForSuggestions(newSessionId, fileId), 2000);
   };
 
-  const pollForSuggestions = async (sid: number, fileId?: number, attempts = 0) => {
+  const getModifiedCodeForSingleFile = async (sid: number, fileId: number, currentSuggestions: Suggestion[]) => {
     try {
-      const response = await sessionAPI.getSuggestions(sid);
-      console.log(`Attempt ${attempts}: Found ${response.length} suggestions`);
+      const token = localStorage.getItem('token');
+      
+      const acceptedSuggestions = currentSuggestions.filter(s => s.state === 'accepted' && s.suggested_code);
+      const rejectedSuggestions = currentSuggestions.filter(s => s.state === 'rejected');
 
-      const filtered = fileId ? response.filter(s => s.file_id === fileId) : response;
-
-      if (filtered.length > 0) {
-        setSuggestions(filtered);
-        setLoading(false);
-      } else if (attempts < 10) {
-        setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
+      if (currentSuggestions.length > 0) {
+        const modifiedCodeResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/apply-modifications`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            file_id: fileId,
+            accepted_suggestions: acceptedSuggestions,
+            rejected_suggestions: rejectedSuggestions
+          })
+        });
+        
+        if (modifiedCodeResponse.ok) {
+          const data = await modifiedCodeResponse.json();
+          setSingleFileModifiedCode(data.modified_code);
+        } else {
+          console.error('Failed to fetch modified code for single file:', modifiedCodeResponse.statusText);
+          setSingleFileModifiedCode(submittedCode);
+        }
       } else {
-        setLoading(false);
+        setSingleFileModifiedCode(submittedCode);
       }
     } catch (error) {
-      console.error('Failed to fetch suggestions:', error);
+      console.error('Failed to get modified code for single file:', error);
+      setSingleFileModifiedCode(submittedCode);
+    }
+  };
+
+  const pollForSuggestions = async (sid: number, fileId?: number, attempts = 0) => {
+  try {
+    // Try to get session status
+    let sessionStatus = 'active';
+    try {
+      const statusResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}`, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+      });
+      
+      if (statusResponse.ok) {
+        const statusData = await statusResponse.json();
+        sessionStatus = statusData.status;
+        console.log(`Session ${sid} status: ${sessionStatus}`);
+      }
+    } catch (statusError) {
+      console.warn('Could not fetch session status:', statusError);
+    }
+
+    // Get suggestions
+    const response = await sessionAPI.getSuggestions(sid);
+    console.log(`Attempt ${attempts}: Found ${response.length} suggestions`);
+
+    // Update UI with current suggestions
+    if (response.length > 0) {
+      if (isMultiFileSubmission) {
+        await groupSuggestionsByFile(sid, response);
+      } else {
+        const filtered = fileId ? response.filter(s => s.file_id === fileId) : response;
+        setSuggestions(filtered);
+        
+        if (filtered.length > 0 && fileId) {
+          await getModifiedCodeForSingleFile(sid, fileId, filtered);
+        }
+      }
+    }
+
+    // Stop polling if completed or max attempts
+    if (sessionStatus === 'completed' || sessionStatus === 'COMPLETED') {
+      console.log('✅ Session completed');
       setLoading(false);
+    } else if (attempts >= 30) {
+      console.log('⚠️ Max polling attempts reached');
+      setLoading(false);
+      setToast({
+        message: 'Review is taking longer than expected. Results shown so far.',
+        type: 'info'
+      });
+    } else {
+      // Continue polling
+      setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
+    }
+  } catch (error) {
+    console.error('Polling error:', error);
+    if (attempts < 30) {
+      setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
+    } else {
+      setLoading(false);
+    }
+  }
+};
+
+  const groupSuggestionsByFile = async (sid: number, allSuggestions: Suggestion[]) => {
+    try {
+      const token = localStorage.getItem('token');
+      const filesResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/code`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const filesData = await filesResponse.json();
+      
+      const fileReviewsMap: { [fileId: number]: FileReview } = {};
+      
+      allSuggestions.forEach(sug => {
+        if (sug.file_id) {
+          if (!fileReviewsMap[sug.file_id]) {
+            const fileInfo = filesData.files.find(f => f.id === sug.file_id);
+            
+            if (fileInfo) {
+              fileReviewsMap[sug.file_id] = {
+                file_id: sug.file_id,
+                file_path: fileInfo?.path || 'Unknown',
+                language: fileInfo?.language || 'unknown',
+                original_code: fileInfo?.content || '',
+                suggestions: []
+              };
+            }
+          }
+          if (fileReviewsMap[sug.file_id]) {
+            fileReviewsMap[sug.file_id].suggestions.push(sug);
+          }
+        }
+      });
+
+      for (const fileReview of Object.values(fileReviewsMap)) {
+        const acceptedSuggestions = fileReview.suggestions.filter(s => s.state === 'accepted' && s.suggested_code);
+        const rejectedSuggestions = fileReview.suggestions.filter(s => s.state === 'rejected');
+        
+        if (fileReview.suggestions.length > 0) { 
+          try {
+            const modifiedCodeResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/apply-modifications`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                file_id: fileReview.file_id,
+                accepted_suggestions: acceptedSuggestions,
+                rejected_suggestions: rejectedSuggestions
+              })
+            });
+            
+            if (modifiedCodeResponse.ok) {
+              const data = await modifiedCodeResponse.json();
+              fileReview.modified_code = data.modified_code;
+            } else {
+              fileReview.modified_code = fileReview.original_code;
+            }
+          } catch (error) {
+            console.error('Failed to get modified code:', error);
+            fileReview.modified_code = fileReview.original_code;
+          }
+        }
+      }
+
+      setFileReviews(Object.values(fileReviewsMap).filter(fr => fr.suggestions.length > 0));
+      setSuggestions(allSuggestions);
+    } catch (error) {
+      console.error('Failed to group suggestions:', error);
+      setSuggestions(allSuggestions);
     }
   };
 
   const handleAcceptSuggestion = async (suggestionId: number) => {
     try {
       await suggestionAPI.acceptSuggestion(suggestionId);
-      setSuggestions(prev => 
-        prev.map(s => s.id === suggestionId ? { ...s, state: 'accepted' } : s)
+      
+      const updatedSuggestions = suggestions.map(s => 
+        s.id === suggestionId ? { ...s, state: 'accepted' } : s
       );
+      setSuggestions(updatedSuggestions);
+      
+      if (isMultiFileSubmission && sessionId) {
+        await groupSuggestionsByFile(sessionId, updatedSuggestions);
+      } else if (sessionId && updatedSuggestions.length > 0 && updatedSuggestions[0].file_id) { 
+        await getModifiedCodeForSingleFile(sessionId, updatedSuggestions[0].file_id, updatedSuggestions); 
+      }
     } catch (error) {
       console.error('Failed to accept suggestion:', error);
     }
@@ -204,14 +381,22 @@ const loadUserData = async () => {
     
     try {
       await suggestionAPI.rejectSuggestion(rejectingSuggestionId, selectedReason, rejectComment);
-      setSuggestions(prev => 
-        prev.map(s => s.id === rejectingSuggestionId ? { ...s, state: 'rejected' } : s)
+      
+      const updatedSuggestions = suggestions.map(s => 
+        s.id === rejectingSuggestionId ? { ...s, state: 'rejected' } : s
       );
+      setSuggestions(updatedSuggestions);
       
       setRejectDialogOpen(false);
       setRejectingSuggestionId(null);
       setSelectedReason('');
       setRejectComment('');
+      
+      if (isMultiFileSubmission && sessionId) {
+        await groupSuggestionsByFile(sessionId, updatedSuggestions);
+      } else if (sessionId && updatedSuggestions.length > 0 && updatedSuggestions[0].file_id) {
+        await getModifiedCodeForSingleFile(sessionId, updatedSuggestions[0].file_id, updatedSuggestions);
+      }
     } catch (error) {
       console.error('Failed to reject suggestion:', error);
     }
@@ -233,11 +418,26 @@ const loadUserData = async () => {
     setShowResults(false);
     setSubmittedCode('');
     setSuggestions([]);
+    setFileReviews([]);
+    setSingleFileModifiedCode(null);
+    setIsMultiFileSubmission(false);
   };
 
   const handleLogout = () => {
     localStorage.removeItem('token');
     navigate('/login');
+  };
+
+  const downloadModifiedCode = (filename: string, code: string) => {
+    const blob = new Blob([code], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `modified_${filename}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   const methods = [
@@ -258,8 +458,8 @@ const loadUserData = async () => {
     {
       id: 'folder' as const,
       icon: FolderOpen,
-      title: 'Multiple Files',
-      description: 'Upload and select multiple files',
+      title: 'Folder',
+      description: 'Upload multiple files from a folder',
       color: 'bg-purple-500'
     },
     {
@@ -271,83 +471,81 @@ const loadUserData = async () => {
     }
   ];
 
-return (
-  <div className="min-h-screen bg-gray-50 flex flex-col">
-    {toast && (
-      <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
-    )}
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      {toast && (
+        <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
+      )}
 
-    <header className="border-b border-gray-200 bg-white">
-      <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-            <span className="text-white font-bold text-sm">CC</span>
-          </div>
-          <h1 className="text-xl font-semibold">CodeCritic</h1>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {currentUser && (
-            <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
-              <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-              <span className="font-medium text-gray-900">{currentUser.email || currentUser.username}</span>
+      <header className="border-b border-gray-200 bg-white">
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+              <span className="text-white font-bold text-sm">CC</span>
             </div>
-          )}
+            <h1 className="text-xl font-semibold">CodeCritic</h1>
+          </div>
 
-          <button 
-            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-            onClick={() => navigate('/reviews-history')}
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-            View All Reviews
-          </button>
+          <div className="flex items-center gap-3">
+            {currentUser && (
+              <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
+                <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span className="font-medium text-gray-900">{currentUser.email || currentUser.username}</span>
+              </div>
+            )}
 
-          <button 
-            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-            onClick={() => navigate('/invitations')}
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-            Invitations
-          </button>
+            <button 
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/reviews-history')}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              View All Reviews
+            </button>
 
-          <button
-            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-            onClick={() => navigate('/dashboard')}
-          >
-            <UserPlus className="w-5 h-5" />
-            Peer Reviewers
-          </button>
+            <button 
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/invitations')}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              Invitations
+            </button>
 
-          <button 
-            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-            onClick={() => navigate('/teams')}
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            Team
-          </button>
+            <button
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/dashboard')}
+            >
+              <UserPlus className="w-5 h-5" />
+              Peer Reviewers
+            </button>
 
-          <button 
-            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-            onClick={handleLogout}
-          >
-            <LogOut className="w-5 h-5" />
-            Logout
-          </button>
+            <button 
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/teams')}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              Team
+            </button>
+
+            <button 
+              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={handleLogout}
+            >
+              <LogOut className="w-5 h-5" />
+              Logout
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-      {/* Main Content with Sidebar */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Session Sidebar */}
         <SessionSidebar
           sessions={sessions}
           activeSessionId={sessionId}
@@ -358,7 +556,6 @@ return (
           title="Sessions"
         />
 
-        {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto">
           {showResults ? (
             <div className="py-8 px-4">
@@ -382,12 +579,74 @@ return (
                   </button>
                 </div>
 
-                <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-                  <h3 className="text-xl font-semibold mb-4">Your Code</h3>
-                  <pre className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto">
-                    <code>{submittedCode}</code>
-                  </pre>
-                </div>
+                {!isMultiFileSubmission ? (
+                  <>
+                    <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
+                      <h3 className="text-xl font-semibold mb-4">Your Code</h3>
+                      <pre className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto">
+                        <code>{submittedCode}</code>
+                      </pre>
+                    </div>
+
+                    {singleFileModifiedCode && singleFileModifiedCode !== submittedCode && (
+                      <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
+                        <div className="flex items-center justify-between mb-4">
+                          <h3 className="text-xl font-semibold">Modified Code</h3>
+                          <button
+                            onClick={() => downloadModifiedCode('code', singleFileModifiedCode)}
+                            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
+                          >
+                            <Download className="w-4 h-4" />
+                            Download
+                          </button>
+                        </div>
+                        <pre className="bg-gray-900 text-blue-400 p-4 rounded-lg overflow-x-auto">
+                          <code>{singleFileModifiedCode}</code>
+                        </pre>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-6 mb-6">
+                    {fileReviews.map((fileReview) => (
+                      <div key={fileReview.file_id} className="bg-white rounded-lg shadow-lg p-6">
+                        <div className="flex items-center justify-between mb-4">
+                          <div>
+                            <h3 className="text-xl font-semibold">{fileReview.file_path}</h3>
+                            <span className="text-sm text-gray-500">{fileReview.language}</span>
+                          </div>
+                          {fileReview.modified_code && fileReview.modified_code !== fileReview.original_code && (
+                            <button
+                              onClick={() => downloadModifiedCode(fileReview.file_path, fileReview.modified_code!)}
+                              className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
+                            >
+                              <Download className="w-4 h-4" />
+                              Download Modified
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <h4 className="text-sm font-semibold mb-2">Original Code</h4>
+                            <pre className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+                              <code>{fileReview.original_code}</code>
+                            </pre>
+                          </div>
+
+                          {fileReview.modified_code && (
+                            <div>
+                              <h4 className="text-sm font-semibold mb-2">Modified Code</h4>
+                              <pre className="bg-gray-900 text-blue-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+                                <code>{fileReview.modified_code}</code>
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="bg-white rounded-lg shadow-lg p-6">
                   <div className="flex items-center justify-between mb-4">
@@ -576,7 +835,6 @@ return (
         </main>
       </div>
 
-      {/* Reject Dialog */}
       {rejectDialogOpen && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
@@ -635,7 +893,7 @@ return (
 
 function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: { 
   sessionId: number | null; 
-  onComplete: (code: string, sessionId: number, fileId?: number) => void;
+  onComplete: (code: string, sessionId: number, fileId?: number, isMultiFile?: boolean) => void;
   hasPendingSuggestions: boolean;
 }) {
   const [code, setCode] = useState('');
@@ -669,7 +927,7 @@ function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       if (result.success) {
-        onComplete(code, result.session_id, result.file_id);
+        onComplete(code, result.session_id, result.file_id, false);
       }
     } catch (err: any) {
       if (err instanceof APIError) {
@@ -732,7 +990,7 @@ function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: {
 
 function FileUploadForm({ sessionId, onComplete, hasPendingSuggestions }: { 
   sessionId: number | null; 
-  onComplete: (code: string, sessionId: number, fileId?: number) => void;
+  onComplete: (code: string, sessionId: number, fileId?: number, isMultiFile?: boolean) => void;
   hasPendingSuggestions: boolean;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -771,7 +1029,7 @@ function FileUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       if (result.success) {
-        onComplete(code, result.session_id, result.file_id);
+        onComplete(code, result.session_id, result.file_id, false);
       }
     } catch (err: any) {
       if (err instanceof APIError) {
@@ -792,7 +1050,7 @@ function FileUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
         <input
           type="file"
           onChange={handleFileChange}
-          accept=".py,.js,.jsx,.ts,.tsx,.java,.cpp,.c"
+          accept=".py,.js,.jsx,.ts,.tsx,.java,.cpp,.c,.cs,.go,.rb,.php"
           className="w-full px-4 py-2 border border-gray-300 rounded-lg"
         />
         {file && (
@@ -831,17 +1089,27 @@ function FileUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
 
 function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: { 
   sessionId: number | null; 
-  onComplete: (code: string, sessionId: number, fileId?: number) => void;
+  onComplete: (code: string, sessionId: number, fileId?: number, isMultiFile?: boolean) => void;
   hasPendingSuggestions: boolean;
 }) {
   const [files, setFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [folderName, setFolderName] = useState('');
 
   const handleFilesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      setFiles(Array.from(e.target.files));
+      const uploadedFiles = Array.from(e.target.files);
+      setFiles(uploadedFiles);
       setError('');
+      
+      const firstFile = uploadedFiles[0] as any;
+      if (uploadedFiles.length > 0 && firstFile.webkitRelativePath) {
+        const parts = firstFile.webkitRelativePath.split('/');
+        setFolderName(parts[0]);
+      } else if (uploadedFiles.length > 0) {
+        setFolderName(`Uploaded (${uploadedFiles.length} files)`);
+      }
     }
   };
 
@@ -849,7 +1117,7 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
     e.preventDefault();
     
     if (files.length === 0) {
-      setError('Please select files');
+      setError('Please select files from a folder');
       return;
     }
 
@@ -862,22 +1130,44 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
     setError('');
 
     try {
-      const result = await submissionAPI.submitFolder({
-        files,
-        project_id: 1,
-        selected_files: files.map(f => f.name),
-        session_id: sessionId
+      const formData = new FormData();
+      formData.append('project_id', '1');
+      formData.append('branch', 'main');
+      formData.append('session_id', String(sessionId));
+
+      files.forEach(file => {
+        const path = (file as any).webkitRelativePath || file.name;
+        formData.append('files', file, path);
       });
 
+      const token = localStorage.getItem('token');
+      const response = await fetch('http://127.0.0.1:8000/api/reviews/start-folder', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+        body: formData
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Folder upload failed');
+      }
+
+      const result = await response.json();
+
       if (result.success) {
-        onComplete(`Submitted ${files.length} files`, result.session_id);
+        onComplete(
+          `Submitted ${result.files_processed} files from folder: ${folderName}`, 
+          result.session_id, 
+          undefined, 
+          true
+        );
+      } else {
+        setError(result.message || 'Folder upload failed');
       }
     } catch (err: any) {
-      if (err instanceof APIError) {
-        setError(err.detail);
-      } else {
-        setError('Failed to upload files');
-      }
+      setError(`Upload Error: ${err.message || 'Unknown error'}`);
       setLoading(false);
     }
   };
@@ -886,18 +1176,19 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
     <form onSubmit={handleSubmit} className="space-y-6">
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
-          Select Multiple Files
+          Select Folder
         </label>
         <input
           type="file"
+          {...{ webkitdirectory: 'true', directory: 'true' } as any}
           multiple
           onChange={handleFilesChange}
-          accept=".py,.js,.jsx,.ts,.tsx,.java,.cpp,.c"
+          accept=".py,.js,.jsx,.ts,.tsx,.java,.cpp,.c,.cs,.go,.rb,.php"
           className="w-full px-4 py-2 border border-gray-300 rounded-lg"
         />
         {files.length > 0 && (
           <p className="mt-2 text-sm text-gray-600">
-            Selected {files.length} file(s)
+            Selected folder: <strong>{folderName}</strong> containing {files.length} file(s)
           </p>
         )}
       </div>
@@ -931,7 +1222,7 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
 
 function GitHubForm({ sessionId, onComplete, hasPendingSuggestions }: { 
   sessionId: number | null; 
-  onComplete: (code: string, sessionId: number, fileId?: number) => void;
+  onComplete: (code: string, sessionId: number, fileId?: number, isMultiFile?: boolean) => void;
   hasPendingSuggestions: boolean;
 }) {
   const [repoUrl, setRepoUrl] = useState('');
@@ -964,7 +1255,7 @@ function GitHubForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       if (result.success) {
-        onComplete(`GitHub: ${repoUrl}`, result.session_id, result.file_id);
+        onComplete(`GitHub: ${repoUrl}`, result.session_id, result.file_id, true);
       }
     } catch (err: any) {
       if (err instanceof APIError) {

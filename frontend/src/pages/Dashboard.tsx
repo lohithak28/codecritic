@@ -1,32 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { LogOut, Plus, Clock, Check, X, Code, UserPlus, AlertCircle } from 'lucide-react';
+import { LogOut, Plus, Clock, Check, X, Code, AlertCircle, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { PeerInviteDialog } from './Invitations';
+import { invitationAPI } from '../services/api';
 import ReviewMetrics from './ReviewMetrics';
 
 // API Configuration
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
 
-const getAuthToken = () => localStorage.getItem('token');
+const getAuthToken = (): string | null => localStorage.getItem('token');
 
-const authFetch = async (url, options = {}) => {
+const authFetch = async (url: string, options: RequestInit = {}) => {
   const token = getAuthToken();
-  const opts = { ...options };
-  let mergedHeaders = {
+  const headers: HeadersInit = {
     'Content-Type': 'application/json',
-    ...(token && { Authorization: `Bearer ${token}` })
+    ...(token && { Authorization: `Bearer ${token}` }),
+    ...(options.headers || {})
   };
-  if (options && typeof options.headers === 'object' && !Array.isArray(options.headers)) {
-    mergedHeaders = { ...mergedHeaders, ...options.headers };
-  }
-  opts.headers = mergedHeaders;
-  const response = await fetch(url, opts);
+  
+  const response = await fetch(url, {
+    ...options,
+    headers
+  });
   
   if (response.status === 401) {
     localStorage.removeItem('token');
@@ -42,7 +41,40 @@ const authFetch = async (url, options = {}) => {
   return response.json();
 };
 
-// Rejection reasons
+// Types
+type ToastType = 'info' | 'success' | 'error';
+
+interface ToastProps {
+  message: string;
+  type?: ToastType;
+  onClose: () => void;
+}
+
+interface Session {
+  id: number;
+  created_at: string;
+  is_active?: boolean;
+}
+
+interface Suggestion {
+  id: number;
+  line_number?: number;
+  state: string;
+  message: string;
+  severity?: string;
+  original_code?: string;
+  suggested_code?: string;
+  explanation?: string;
+  rejection_reason?: string;
+}
+
+interface CurrentUser {
+  id: number;
+  email?: string;
+  username?: string;
+  name?: string;
+}
+
 const REJECTION_REASONS = [
   { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
   { value: 'not_applicable', label: 'Not Applicable' },
@@ -54,8 +86,7 @@ const REJECTION_REASONS = [
   { value: 'false_positive', label: 'False Positive' },
 ];
 
-// Toast notification component
-const Toast = ({ message, type = 'info', onClose }) => (
+const Toast: React.FC<ToastProps> = ({ message, type = 'info', onClose }) => (
   <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg ${
     type === 'error' ? 'bg-red-500' : type === 'success' ? 'bg-green-500' : 'bg-blue-500'
   } text-white z-50`}>
@@ -67,8 +98,12 @@ const Toast = ({ message, type = 'info', onClose }) => (
   </div>
 );
 
-// SessionList Component
-const SessionList = ({ sessions, activeSessionId, onSelectSession, onCreateSession }) => {
+const SessionList: React.FC<{
+  sessions: Session[];
+  activeSessionId: number | null;
+  onSelectSession: (id: number) => void;
+  onCreateSession: () => void;
+}> = ({ sessions, activeSessionId, onSelectSession, onCreateSession }) => {
   return (
     <div className="w-64 border-r border-gray-200 bg-white p-4 flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -117,8 +152,7 @@ const SessionList = ({ sessions, activeSessionId, onSelectSession, onCreateSessi
   );
 };
 
-// ReviewSubmission Component with "Start Reviewing Code" button
-const ReviewSubmission = ({ sessionId }) => {
+const ReviewSubmission: React.FC<{ sessionId: number | null }> = ({ sessionId }) => {
   const navigate = useNavigate();
   
   return (
@@ -144,8 +178,11 @@ const ReviewSubmission = ({ sessionId }) => {
   );
 };
 
-// SuggestionCard Component
-const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
+const SuggestionCard: React.FC<{
+  suggestion: Suggestion;
+  onAccept: (id: number) => void;
+  onReject: (id: number, reason: string) => void;
+}> = ({ suggestion, onAccept, onReject }) => {
   const [showRejectDropdown, setShowRejectDropdown] = useState(false);
   const [selectedReason, setSelectedReason] = useState('');
 
@@ -174,11 +211,8 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
               )}
               <Badge
                 variant={
-                  suggestion.state === 'accepted'
-                    ? 'default'
-                    : suggestion.state === 'rejected'
-                    ? 'destructive'
-                    : 'secondary'
+                  suggestion.state === 'accepted' ? 'default' :
+                  suggestion.state === 'rejected' ? 'destructive' : 'secondary'
                 }
               >
                 {suggestion.state}
@@ -230,11 +264,7 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
           <div className="flex gap-2 pt-2">
             {!showRejectDropdown ? (
               <>
-                <Button
-                  size="sm"
-                  onClick={() => onAccept(suggestion.id)}
-                  className="flex-1"
-                >
+                <Button size="sm" onClick={() => onAccept(suggestion.id)} className="flex-1">
                   <Check className="w-4 h-4 mr-1" />
                   Accept
                 </Button>
@@ -262,11 +292,7 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  size="sm"
-                  onClick={handleReject}
-                  disabled={!selectedReason}
-                >
+                <Button size="sm" onClick={handleReject} disabled={!selectedReason}>
                   Confirm
                 </Button>
                 <Button
@@ -288,96 +314,17 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }) => {
   );
 };
 
-// PeerReviewerDialog Component
-const PeerReviewerDialog = ({ sessionId, peerReviewers, onInvite, onRemove }) => {
-  const [email, setEmail] = useState('');
-  const [open, setOpen] = useState(false);
-
-  const handleInvite = () => {
-    if (!email.trim() || !email.includes('@')) {
-      alert('Please enter a valid email');
-      return;
-    }
-    onInvite(email);
-    setEmail('');
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <UserPlus className="w-4 h-4 mr-2" />
-          Peer Reviewer
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Manage Peer Reviewers</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="email">Invite by Email</Label>
-            <div className="flex gap-2">
-              <Input
-                id="email"
-                type="email"
-                placeholder="colleague@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleInvite()}
-              />
-              <Button onClick={handleInvite}>Invite</Button>
-            </div>
-          </div>
-
-          {peerReviewers.length > 0 && (
-            <div className="space-y-2">
-              <Label>Current Peer Reviewers</Label>
-              <div className="space-y-2">
-                {peerReviewers.map((reviewer) => (
-                  <div
-                    key={reviewer.id}
-                    className="flex items-center justify-between p-2 border rounded-md"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm">{reviewer.email}</span>
-                      <Badge
-                        variant={reviewer.status === 'accepted' ? 'default' : 'secondary'}
-                      >
-                        {reviewer.status}
-                      </Badge>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onRemove(reviewer.id)}
-                    >
-                      <X className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
-// Main Dashboard Component
-const Dashboard = () => {
+const Dashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [sessions, setSessions] = useState([]);
-  const [activeSessionId, setActiveSessionId] = useState(null);
-  const [suggestions, setSuggestions] = useState([]);
-  const [peerReviewers, setPeerReviewers] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
-  const [toast, setToast] = useState(null);
-  const [ws, setWs] = useState(null);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
   const [activeTab, setActiveTab] = useState<'sessions' | 'metrics'>('sessions');
+  const [invitationCount, setInvitationCount] = useState(0);
 
-  const showToast = (message, type = 'info') => {
+  const showToast = (message: string, type: ToastType = 'info') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
   };
@@ -385,38 +332,14 @@ const Dashboard = () => {
   useEffect(() => {
     loadCurrentUser();
     loadSessions();
+    loadInvitationCount();
   }, []);
 
-  
-  const setupWebSocket = (sessionId) => {
-    try {
-      const token = getAuthToken();
-      const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
-      const websocket = new WebSocket(wsUrl);
-
-      websocket.onopen = () => {
-        console.log('WebSocket connected');
-      };
-
-      websocket.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        console.log('WebSocket message:', data);
-        
-        if (data.type === 'new_suggestion' && data.suggestion) {
-          setSuggestions(prev => [...prev, data.suggestion]);
-          showToast('New suggestion received!', 'success');
-        }
-      };
-
-      websocket.onerror = (error) => {
-        console.error('WebSocket error:', error);
-      };
-
-      setWs(websocket);
-    } catch (error) {
-      console.error('Failed to setup WebSocket:', error);
+  useEffect(() => {
+    if (activeSessionId) {
+      loadSuggestions(activeSessionId);
     }
-  };
+  }, [activeSessionId]);
 
   const loadCurrentUser = async () => {
     try {
@@ -431,7 +354,7 @@ const Dashboard = () => {
     try {
       const data = await authFetch(`${API_BASE_URL}/sessions`);
       setSessions(data.sessions || []);
-      if (data.sessions && data.sessions.length > 0 && !activeSessionId) {
+      if (data.sessions?.length > 0 && !activeSessionId) {
         setActiveSessionId(data.sessions[0].id);
       }
     } catch (error) {
@@ -440,21 +363,21 @@ const Dashboard = () => {
     }
   };
 
-  const loadSuggestions = async (sessionId) => {
+  const loadInvitationCount = async () => {
+    try {
+      const data = await invitationAPI.getUserInvitations();
+      setInvitationCount(data.count || 0);
+    } catch (error) {
+      console.error('Failed to load invitation count:', error);
+    }
+  };
+
+  const loadSuggestions = async (sessionId: number) => {
     try {
       const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions`);
       setSuggestions(data || []);
     } catch (error) {
       console.error('Failed to load suggestions:', error);
-    }
-  };
-
-  const loadPeerReviewers = async (sessionId) => {
-    try {
-      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/peers`);
-      setPeerReviewers(data.peers || []);
-    } catch (error) {
-      console.error('Failed to load peer reviewers:', error);
     }
   };
 
@@ -474,16 +397,15 @@ const Dashboard = () => {
     }
   };
 
-  const handleSelectSession = (sessionId) => {
+  const handleSelectSession = (sessionId: number) => {
     setActiveSessionId(sessionId);
   };
 
-  const handleAcceptSuggestion = async (suggestionId) => {
+  const handleAcceptSuggestion = async (suggestionId: number) => {
     try {
       await authFetch(`${API_BASE_URL}/suggestions/${suggestionId}/accept`, {
         method: 'POST',
       });
-
       setSuggestions(prev =>
         prev.map(s => s.id === suggestionId ? { ...s, state: 'accepted' } : s)
       );
@@ -494,18 +416,15 @@ const Dashboard = () => {
     }
   };
 
-  const handleRejectSuggestion = async (suggestionId, reason) => {
+  const handleRejectSuggestion = async (suggestionId: number, reason: string) => {
     try {
       await authFetch(`${API_BASE_URL}/suggestions/${suggestionId}/reject`, {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
-
       setSuggestions(prev =>
         prev.map(s =>
-          s.id === suggestionId
-            ? { ...s, state: 'rejected', rejection_reason: reason }
-            : s
+          s.id === suggestionId ? { ...s, state: 'rejected', rejection_reason: reason } : s
         )
       );
       showToast('Suggestion rejected', 'success');
@@ -515,32 +434,27 @@ const Dashboard = () => {
     }
   };
 
-  const handleInvitePeer = async (email) => {
-    try {
-      await authFetch(`${API_BASE_URL}/sessions/${activeSessionId}/peers/invite`, {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      });
-
-      await loadPeerReviewers(activeSessionId);
-      showToast(`Invited ${email}`, 'success');
-    } catch (error) {
-      console.error('Failed to invite peer:', error);
-      showToast(error.message || 'Failed to invite peer', 'error');
+  const handleInvitePeer = async (email: string, continueToNext: boolean) => {
+    if (!activeSessionId) {
+      throw new Error('No active session');
     }
-  };
-
-  const handleRemovePeer = async (peerId) => {
+    
     try {
-      await authFetch(`${API_BASE_URL}/sessions/${activeSessionId}/peers/${peerId}`, {
-        method: 'DELETE',
-      });
-
-      await loadPeerReviewers(activeSessionId);
-      showToast('Peer reviewer removed', 'success');
-    } catch (error) {
-      console.error('Failed to remove peer:', error);
-      showToast('Failed to remove peer', 'error');
+      const response = await invitationAPI.invitePeerReviewer(
+        activeSessionId,
+        email,
+        continueToNext
+      );
+      
+      showToast(
+        `Invitation sent to ${email}. ${response.email_sent ? 'Email delivered successfully.' : 'Check email configuration.'}`,
+        'success'
+      );
+      
+      await loadInvitationCount();
+    } catch (error: any) {
+      console.error('Failed to invite peer:', error);
+      throw error;
     }
   };
 
@@ -551,78 +465,80 @@ const Dashboard = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-      {toast && (
-        <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
-      )}
+      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
       <header className="border-b border-gray-200 bg-white">
-            <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-sm">CC</span>
-                </div>
-                <h1 className="text-xl font-semibold">CodeCritic</h1>
-              </div>
-      
-              <div className="flex items-center gap-2">
-                {currentUser && (
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
-                    <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                    </svg>
-                    <span className="font-medium text-gray-900">{currentUser.email || currentUser.username}</span>
-                  </div>
-                )}
-      
-                <button 
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-                  onClick={() => navigate('/reviews-history')}
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  View All Reviews
-                </button>
-      
-                <button 
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-                  onClick={() => navigate('/invitations')}
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                  </svg>
-                  Invitations
-                </button>
-      
-                <button
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-                  onClick={() => navigate('/dashboard')}
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Peer Reviewers
-                </button>
-      
-                <button 
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-                  onClick={() => navigate('/teams')}
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                  </svg>
-                  Team
-                </button>
-      
-                <button 
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-                  onClick={handleLogout}
-                >
-                  <LogOut className="w-4 h-4" />
-                  Logout
-                </button>
-              </div>
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+              <span className="text-white font-bold text-sm">CC</span>
             </div>
-          </header>
-
+            <h1 className="text-xl font-semibold">CodeCritic</h1>
+          </div>
+  
+          <div className="flex items-center gap-2">
+            {currentUser && (
+              <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
+                <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span className="font-medium text-gray-900">
+                  {currentUser.email || currentUser.username || currentUser.name || 'User'}
+                </span>
+              </div>
+            )}
+  
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/reviews-history')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              View All Reviews
+            </button>
+  
+            <button 
+              className="relative flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/invitations')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              Invitations
+              {invitationCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-red-500 rounded-full">
+                  {invitationCount}
+                </span>
+              )}
+            </button>
+  
+            <PeerInviteDialog
+              sessionId={activeSessionId}
+              onInvite={handleInvitePeer}
+            />
+  
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/teams')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              Team
+            </button>
+  
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={handleLogout}
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+     
       <div className="flex-1 flex">
         <SessionList
           sessions={sessions}
@@ -630,76 +546,73 @@ const Dashboard = () => {
           onSelectSession={handleSelectSession}
           onCreateSession={handleCreateSession}
         />
-
+      
         <main className="flex-1 overflow-y-auto">
-  <div className="container mx-auto px-4 py-8 max-w-6xl">
-    {/* Tab Navigation */}
-    <div className="flex gap-4 mb-6 border-b">
-      <button
-        onClick={() => setActiveTab('sessions')}
-        className={`pb-2 px-4 font-medium ${
-          activeTab === 'sessions' 
-            ? 'border-b-2 border-blue-600 text-blue-600' 
-            : 'text-gray-600 hover:text-gray-900'
-        }`}
-      >
-        Sessions
-      </button>
-      <button
-        onClick={() => setActiveTab('metrics')}
-        className={`pb-2 px-4 font-medium ${
-          activeTab === 'metrics' 
-            ? 'border-b-2 border-blue-600 text-blue-600' 
-            : 'text-gray-600 hover:text-gray-900'
-        }`}
-      >
-        Metrics
-      </button>
-    </div>
+          <div className="container mx-auto px-4 py-8 max-w-6xl">
+            <div className="flex gap-4 mb-6 border-b">
+              <button
+                onClick={() => setActiveTab('sessions')}
+                className={`pb-2 px-4 font-medium ${
+                  activeTab === 'sessions' 
+                    ? 'border-b-2 border-blue-600 text-blue-600' 
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                Sessions
+              </button>
+              <button
+                onClick={() => setActiveTab('metrics')}
+                className={`pb-2 px-4 font-medium ${
+                  activeTab === 'metrics' 
+                    ? 'border-b-2 border-blue-600 text-blue-600' 
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                Metrics
+              </button>
+            </div>
 
-    {/* Content - Sessions Tab */}
-    {activeTab === 'sessions' && (
-      <div className="max-w-4xl mx-auto">
-        {activeSessionId ? (
-          <div className="space-y-6">
-            <ReviewSubmission sessionId={activeSessionId} />
-            
-            {suggestions.length > 0 && (
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold">
-                  Suggestions ({suggestions.length})
-                </h3>
-                {suggestions.map((suggestion) => (
-                  <SuggestionCard
-                    key={suggestion.id}
-                    suggestion={suggestion}
-                    onAccept={handleAcceptSuggestion}
-                    onReject={handleRejectSuggestion}
-                  />
-                ))}
+            {activeTab === 'sessions' && (
+              <div className="max-w-4xl mx-auto">
+                {activeSessionId ? (
+                  <div className="space-y-6">
+                    <ReviewSubmission sessionId={activeSessionId} />
+                    
+                    {suggestions.length > 0 && (
+                      <div className="space-y-4">
+                        <h3 className="text-lg font-semibold">
+                          Suggestions ({suggestions.length})
+                        </h3>
+                        {suggestions.map((suggestion) => (
+                          <SuggestionCard
+                            key={suggestion.id}
+                            suggestion={suggestion}
+                            onAccept={handleAcceptSuggestion}
+                            onReject={handleRejectSuggestion}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center h-full py-12">
+                    <p className="text-gray-500">Create a session to start reviewing code</p>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        ) : (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-gray-500">Create a session to start reviewing code</p>
-          </div>
-        )}
-      </div>
-    )}
 
-    {/* Content - Metrics Tab */}
-    {activeTab === 'metrics' && (
-      activeSessionId ? (
-        <ReviewMetrics sessionId={activeSessionId} />
-      ) : (
-        <div className="flex items-center justify-center h-full">
-          <p className="text-gray-500">Select a session to view metrics</p>
-        </div>
-      )
-    )}
-  </div>
-</main>
+            {activeTab === 'metrics' && (
+              activeSessionId ? (
+                <ReviewMetrics sessionId={activeSessionId} />
+              ) : (
+                <div className="flex items-center justify-center h-full py-12">
+                  <p className="text-gray-500">Select a session to view metrics</p>
+                </div>
+              )
+            )}
+          </div>
+        </main>
       </div>
     </div>
   );

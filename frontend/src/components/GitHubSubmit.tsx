@@ -1,73 +1,26 @@
 import { useState } from 'react';
-import { Loader2, Github, Check, Folder, File } from 'lucide-react';
-import { submissionAPI , APIError } from '../services/api';
+import { Loader2, Github, Check, X, AlertCircle } from 'lucide-react';
+import { submissionAPI, APIError } from '../services/api';
 import { useNavigate } from 'react-router-dom';
-
-interface GitHubFile {
-  path: string;
-  name: string;
-  extension: string;
-  size: number;
-  directory: string;
-}
 
 export default function GitHubSubmit() {
   const [repoUrl, setRepoUrl] = useState('');
   const [branch, setBranch] = useState('main');
-  const [projectId, setProjectId] = useState('1');
-  const [files, setFiles] = useState<GitHubFile[]>([]);
-  const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const handleFetchFiles = async () => {
-    if (!repoUrl.trim()) {
-      setError('Please enter a repository URL');
-      return;
-    }
-
-    setFetching(true);
-    setError('');
-
+  // Validate GitHub URL
+  const validateGitHubUrl = (url: string): boolean => {
     try {
-      const result = await submissionAPI.getGitHubFiles(repoUrl, branch);
-      setFiles(result.files);
-      
-      // Auto-select all files initially
-      const allPaths = new Set(result.files.map((f: GitHubFile) => f.path));
-      setSelectedFiles(allPaths);
-    } catch (err: any) {
-  if (err instanceof APIError) {
-    setError(err.detail);
-  } else {
-    setError('Failed to fetch repository files');
-  }
-} finally {
-      setFetching(false);
+      const parsed = new URL(url);
+      return parsed.hostname === 'github.com' && parsed.pathname.split('/').length >= 3;
+    } catch {
+      return false;
     }
   };
 
-  const toggleFileSelection = (path: string) => {
-    const newSelection = new Set(selectedFiles);
-    if (newSelection.has(path)) {
-      newSelection.delete(path);
-    } else {
-      newSelection.add(path);
-    }
-    setSelectedFiles(newSelection);
-  };
-
-  const selectAll = () => {
-    const allPaths = new Set(files.map(f => f.path));
-    setSelectedFiles(allPaths);
-  };
-
-  const deselectAll = () => {
-    setSelectedFiles(new Set());
-  };
-
+  // Submit GitHub repository
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -76,8 +29,9 @@ export default function GitHubSubmit() {
       return;
     }
 
-    if (selectedFiles.size === 0) {
-      setError('Please select at least one file to review');
+    // Validate GitHub URL format
+    if (!validateGitHubUrl(repoUrl)) {
+      setError('Please enter a valid GitHub repository URL (e.g., https://github.com/username/repo)');
       return;
     }
 
@@ -85,55 +39,75 @@ export default function GitHubSubmit() {
     setError('');
 
     try {
+      // Use the fixed GitHub submission API
       const result = await submissionAPI.submitGitHubRepo({
         repo_url: repoUrl,
-        branch,
-        project_id: parseInt(projectId),
-        selected_paths: Array.from(selectedFiles)
+        branch: branch,
+        session_id: 1 // You'll need to get the current session ID from props or context
       });
 
-      if (result.success) {
+      console.log('GitHub submission result:', result);
+
+      // Handle response - your backend returns success and session_id
+      if (result.success || result.session_id) {
+        // Navigate to review page
         navigate(`/review/${result.session_id}`);
+      } else {
+        setError(result.message || 'Repository submitted but no confirmation received');
       }
-   } catch (err: any) {
-  if (err instanceof APIError) {
-    setError(err.detail);
-  } else {
-    setError('Failed to submit GitHub repository');
-  }
-} finally {
+    } catch (err: any) {
+      console.error('GitHub submission error:', err);
+      
+      let errorMessage = 'Failed to submit repository';
+      
+      if (err instanceof APIError) {
+        errorMessage = err.detail;
+      } else if (err.message?.includes('Access is denied') || err.message?.includes('WinError 5')) {
+        errorMessage = 'Permission denied when cloning repository. The application may not have write access.';
+      } else if (err.message?.includes('not found') || err.message?.includes('404')) {
+        errorMessage = 'Repository not found. Please check the URL and ensure the repository exists and is public.';
+      } else if (err.message?.includes('authentication')) {
+        errorMessage = 'Authentication failed. Private repositories are not supported.';
+      } else if (err.message?.includes('clone')) {
+        errorMessage = 'Failed to clone repository. Please check your internet connection and repository URL.';
+      } else if (err.message?.includes('No supported code files')) {
+        errorMessage = 'No supported code files found in the repository. Please ensure the repository contains code files.';
+      }
+      
+      setError(errorMessage);
+    } finally {
       setLoading(false);
     }
   };
 
-  // Group files by directory
-  const groupedFiles = files.reduce((acc, file) => {
-    const dir = file.directory || 'root';
-    if (!acc[dir]) acc[dir] = [];
-    acc[dir].push(file);
-    return acc;
-  }, {} as Record<string, GitHubFile[]>);
-
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="space-y-4">
+        {/* Repository URL */}
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            GitHub Repository URL
+            GitHub Repository URL *
           </label>
           <input
             type="text"
             value={repoUrl}
-            onChange={(e) => setRepoUrl(e.target.value)}
+            onChange={(e) => {
+              setRepoUrl(e.target.value);
+              if (error) setError('');
+            }}
             placeholder="https://github.com/username/repository"
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
             required
           />
+          <p className="mt-1 text-sm text-gray-500">
+            Enter the full GitHub URL (e.g., https://github.com/facebook/react)
+          </p>
         </div>
 
+        {/* Branch */}
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            Branch
+            Branch (optional)
           </label>
           <input
             type="text"
@@ -142,126 +116,68 @@ export default function GitHubSubmit() {
             placeholder="main"
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
           />
+          <p className="mt-1 text-sm text-gray-500">
+            Leave as "main" for most repositories
+          </p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleFetchFiles}
-          disabled={fetching || !repoUrl.trim()}
-          className="w-full py-2 px-4 bg-gray-600 hover:bg-gray-700 disabled:bg-gray-400 text-white font-semibold rounded-lg transition-colors flex items-center justify-center"
-        >
-          {fetching ? (
-            <>
-              <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-              Fetching Repository...
-            </>
-          ) : (
-            <>
-              <Github className="w-5 h-5 mr-2" />
-              Fetch Repository Files
-            </>
-          )}
-        </button>
       </div>
 
-      {files.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-gray-900">
-              Select Files to Review ({selectedFiles.size} of {files.length})
-            </h3>
-            <div className="space-x-2">
-              <button
-                type="button"
-                onClick={selectAll}
-                className="text-sm text-orange-600 hover:text-orange-700"
-              >
-                Select All
-              </button>
-              <span className="text-gray-400">|</span>
-              <button
-                type="button"
-                onClick={deselectAll}
-                className="text-sm text-orange-600 hover:text-orange-700"
-              >
-                Deselect All
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-96 overflow-y-auto border border-gray-200 rounded-lg">
-            {Object.entries(groupedFiles).map(([directory, dirFiles]) => (
-              <div key={directory} className="border-b last:border-b-0">
-                <div className="bg-gray-50 px-4 py-2 flex items-center">
-                  <Folder className="w-4 h-4 mr-2 text-gray-600" />
-                  <span className="text-sm font-medium text-gray-700">
-                    {directory === 'root' ? '/' : directory}
-                  </span>
-                </div>
-                <div className="divide-y">
-                  {dirFiles.map((file) => {
-                    const isSelected = selectedFiles.has(file.path);
-                    return (
-                      <div
-                        key={file.path}
-                        className={`
-                          px-4 py-3 flex items-center justify-between transition-colors
-                          ${isSelected ? 'bg-orange-50' : 'hover:bg-gray-50'}
-                        `}
-                      >
-                        <div className="flex items-center space-x-3 flex-1">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleFileSelection(file.path)}
-                            className="w-4 h-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
-                          />
-                          <File className="w-4 h-4 text-gray-400" />
-                          <div className="flex-1">
-                            <p className="font-medium text-gray-900 text-sm">
-                              {file.name}
-                            </p>
-                            <p className="text-xs text-gray-500">
-                              {file.extension} • {(file.size / 1024).toFixed(2)} KB
-                            </p>
-                          </div>
-                        </div>
-                        {isSelected && (
-                          <Check className="w-5 h-5 text-orange-600" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+      {/* Test Repository Suggestions */}
+      <div className="p-4 bg-blue-50 rounded-lg">
+        <h4 className="text-sm font-medium text-blue-900 mb-2">Test Repositories:</h4>
+        <div className="space-y-1 text-sm">
+          <button
+            type="button"
+            onClick={() => setRepoUrl('https://github.com/octocat/Hello-World')}
+            className="text-blue-600 hover:text-blue-700 block"
+          >
+            • https://github.com/octocat/Hello-World (Small test repo)
+          </button>
+          <button
+            type="button"
+            onClick={() => setRepoUrl('https://github.com/facebook/react')}
+            className="text-blue-600 hover:text-blue-700 block"
+          >
+            • https://github.com/facebook/react (Large repo - may take time)
+          </button>
         </div>
-      )}
+      </div>
 
+      {/* Error Display */}
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-          {error}
+          <div className="flex items-center">
+            <AlertCircle className="w-5 h-5 mr-2" />
+            <span>{error}</span>
+          </div>
         </div>
       )}
 
+      {/* Submit Button */}
       <button
         type="submit"
-        disabled={loading || files.length === 0 || selectedFiles.size === 0}
+        disabled={loading || !repoUrl.trim() || !validateGitHubUrl(repoUrl)}
         className="w-full py-3 px-6 bg-orange-600 hover:bg-orange-700 disabled:bg-gray-400 text-white font-semibold rounded-lg transition-colors flex items-center justify-center"
       >
         {loading ? (
           <>
             <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-            Cloning & Reviewing {selectedFiles.size} Files...
+            Cloning Repository...
           </>
         ) : (
           <>
             <Github className="w-5 h-5 mr-2" />
-            Review Selected Files ({selectedFiles.size})
+            Clone & Review Repository
           </>
         )}
       </button>
+
+      {/* Info Note */}
+      <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <p className="text-sm text-yellow-800">
+          <strong>Note:</strong> The repository will be cloned and all supported code files will be automatically reviewed. This may take a few minutes for larger repositories.
+        </p>
+      </div>
     </form>
   );
 }

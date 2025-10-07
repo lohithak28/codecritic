@@ -213,3 +213,56 @@ class RejectionReasonsResponse(BaseModel):
         {"value": "false_positive", "label": "False Positive"},
         {"value": "custom", "label": "Other (Custom Reason)"},
     ]
+# Add at the end of schemas.py
+
+# ============= TEAM SCHEMAS =============
+
+class TeamCreate(BaseModel):
+    team_name: Optional[str] = None
+
+class TeamInvite(BaseModel):
+    emails: List[str]
+
+class TeamMemberOut(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    email: str
+    status: str
+    joined_at: datetime
+    accepted: int = 0
+    rejected: int = 0
+    total_sessions: int = 0
+    
+    class Config:
+        from_attributes = True
+
+class TeamOut(BaseModel):
+    id: int
+    name: str
+    leader: dict
+    
+    class Config:
+        from_attributes = True
+
+class MyTeamResponse(BaseModel):
+    team: Optional[TeamOut] = None
+    members: List[TeamMemberOut] = []
+
+class TeamInvitationOut(BaseModel):
+    id: int
+    team_id: int
+    team_name: str
+    leader_name: str
+    leader_email: str
+    invited_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class TeamInvitationsResponse(BaseModel):
+    invitations: List[TeamInvitationOut]
+
+class MemberMetricsResponse(BaseModel):
+    user: dict
+    metrics: dict
