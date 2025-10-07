@@ -58,6 +58,7 @@ passlib
 python-multipart
 email-validator
 GitPython
+python-jose
 
 
 
