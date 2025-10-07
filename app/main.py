@@ -1560,7 +1560,7 @@ def send_team_invitation_email(email, leader_name, team_name):
             <h2>You've been invited to join a team!</h2>
             <p><strong>{leader_name}</strong> has invited you to join their team: <strong>{team_name}</strong></p>
             <p>Please log in to CodeCritic to accept or decline this invitation.</p>
-            <p><a href="http://127.0.0.1:3000/invitations">View Invitations</a></p>
+            <p><a href="https://codecritic-three.vercel.app/invitations">View Invitations</a></p>
         </body>
         </html>
         """

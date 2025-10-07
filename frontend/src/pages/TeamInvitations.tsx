@@ -1,3 +1,4 @@
+//TeamInvitations.tsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ interface TeamInvitation {
   invited_at: string;
 }
 
-const Invitations: React.FC = () => {
+const TeamInvitations: React.FC = () => {
   const navigate = useNavigate();
   const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -238,4 +239,4 @@ const Invitations: React.FC = () => {
   );
 };
 
-export default Invitations;
+export default TeamInvitations;
