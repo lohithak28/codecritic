@@ -57,6 +57,7 @@ wheel
 passlib
 python-multipart
 email-validator
+GitPython
 
 
 
