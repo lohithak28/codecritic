@@ -1,6 +1,6 @@
 // src/services/api.ts
 const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
-const API_BASE_URL = '${API_URL}/api';
+const API_BASE_URL = `${API_URL}/api`;
 
 // Custom error class
 export class APIError extends Error {

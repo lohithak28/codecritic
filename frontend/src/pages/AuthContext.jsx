@@ -11,7 +11,7 @@ export const AuthProvider = ({ children }) => {
 
   const fetchUserProfile = async (storedToken) => {
     try {
-      const res = await fetch("${API_URL}/api/user/profile", {
+      const res = await fetch(`${API_URL}/api/user/profile`, {
         headers: {
           Authorization: `Bearer ${storedToken}`,
         },

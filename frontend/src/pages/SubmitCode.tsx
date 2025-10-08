@@ -134,7 +134,7 @@ export default function SubmitCode() {
   const loadUserData = async () => {
     try {
       const token = localStorage.getItem('token');
-      const userRes = await fetch('${API_URL}/api/users/me', {
+      const userRes = await fetch(`${API_URL}/api/users/me`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const userData = await userRes.json();
@@ -1141,7 +1141,7 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       const token = localStorage.getItem('token');
-      const response = await fetch('${API_URL}/api/reviews/start-folder', {
+      const response = await fetch(`${API_URL}/api/reviews/start-folder`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
