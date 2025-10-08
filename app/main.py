@@ -1641,7 +1641,7 @@ def reject_suggestion(
     if reason:
         reason = reason.lower()
 
-    suggestion.state = models.SuggestionState.REJECTED
+    suggestion.state = models.SuggestionState.rejected
     suggestion.rejection_reason = models.RejectionReason(reason) if reason else None
     suggestion.rejection_comment = comment
     suggestion.user_id = current_user.id
