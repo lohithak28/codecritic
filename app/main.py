@@ -1,3 +1,4 @@
+import socket
 from fastapi import FastAPI, Depends, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File, Form, Body, Request
 from fastapi.middleware.cors import CORSMiddleware
 import tempfile
@@ -132,7 +133,6 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
     """
     Send password reset email with comprehensive error handling
     """
-    # Check if email is configured
     if not EMAIL_USER or not EMAIL_PASSWORD:
         print("⚠️ Email credentials not configured")
         return False
@@ -173,7 +173,6 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
         
         msg.attach(MIMEText(body, 'html'))
         
-        # Try connecting with timeout and proper error handling
         print(f"📧 Attempting to send email to {email}...")
         print(f"   SMTP Server: {SMTP_SERVER}:{SMTP_PORT}")
         
@@ -194,7 +193,6 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
         
     except smtplib.SMTPAuthenticationError as e:
         print(f"❌ SMTP Authentication Error: {e}")
-        print("   Check your EMAIL_USER and EMAIL_PASSWORD")
         return False
         
     except smtplib.SMTPException as e:
@@ -203,7 +201,6 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
         
     except socket.gaierror as e:
         print(f"❌ DNS/Network Error: {e}")
-        print(f"   Cannot resolve {SMTP_SERVER}")
         return False
         
     except socket.timeout as e:
@@ -212,17 +209,12 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
         
     except OSError as e:
         if e.errno == 101:
-            print(f"❌ Network Unreachable Error")
-            print("   Render may be blocking SMTP connections")
-            print("   Consider using SendGrid or Resend instead")
-        else:
-            print(f"❌ OS Error: {e}")
+            print(f"❌ Network Unreachable - Render may be blocking SMTP")
+        print(f"❌ OS Error: {e}")
         return False
         
     except Exception as e:
         print(f"❌ Unexpected Error: {type(e).__name__}: {e}")
-        import traceback
-        traceback.print_exc()
         return False
 def send_verification_email(email, code):
     try:
@@ -374,7 +366,7 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
 @app.post("/api/forgot-password")
 def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
-    Handle forgot password request - sends email synchronously
+    Handle forgot password request by sending a reset link via email
     """
     email = payload.get("email")
 
@@ -383,7 +375,7 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
 
     user = crud.get_user_by_email(db, email)
     
-    # Don't leak user existence
+    # Security: Don't reveal if user exists
     if not user:
         print(f"⚠️ Password reset requested for non-existent email: {email}")
         return {"message": "If an account with that email exists, a password reset link has been sent."}
@@ -397,21 +389,28 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     # Build reset link
     reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
 
-    # Send email directly (not via Celery)
+    # Send email
     try:
-        success = send_password_reset_email(user.email, user.full_name or user.username, reset_link)
+        success = send_password_reset_email(
+            email=user.email,
+            user_name=user.full_name or user.username,
+            reset_link=reset_link
+        )
         
         if success:
             print(f"✅ Password reset email sent to {email}")
-            return {"message": "Password reset link sent successfully"}
         else:
             print(f"❌ Failed to send email to {email}")
-            # Return success to user anyway (security best practice)
-            return {"message": "If an account with that email exists, a password reset link has been sent."}
+        
+        # Always return success message (security best practice)
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
             
     except Exception as e:
         print(f"❌ Error in password reset: {e}")
-        # Return success to user anyway
+        import traceback
+        traceback.print_exc()
+        
+        # Still return success to user (don't leak info)
         return {"message": "If an account with that email exists, a password reset link has been sent."}
 @app.post("/api/reset-password")
 def reset_password(payload: dict = Body(...), db: Session = Depends(get_db)):
