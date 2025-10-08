@@ -105,8 +105,21 @@ GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET')
 def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
 
-def get_password_hash(password):
-    return pwd_context.hash(password)
+# In app/main.py
+
+# Define the maximum length for bcrypt
+MAX_PASSWORD_LENGTH = 72
+
+def get_password_hash(password: str) -> str:
+    """Hash the password, ensuring it is truncated to the bcrypt limit."""
+    
+    # --- CRITICAL FIX: Truncate the password string ---
+    safe_password = password[:MAX_PASSWORD_LENGTH]
+    
+    # Note: If password is very long, truncating it is better than crashing, 
+    # but ideally, the frontend should prevent this.
+    
+    return pwd_context.hash(safe_password)
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
