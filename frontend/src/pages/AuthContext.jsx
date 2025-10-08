@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
 const AuthContext = createContext();
-
+const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
 export const AuthProvider = ({ children }) => {
   const navigate = useNavigate();
   const [user, setUser] = useState(null);
@@ -11,7 +11,7 @@ export const AuthProvider = ({ children }) => {
 
   const fetchUserProfile = async (storedToken) => {
     try {
-      const res = await fetch("http://127.0.0.1:8000/api/user/profile", {
+      const res = await fetch("${API_URL}/api/user/profile", {
         headers: {
           Authorization: `Bearer ${storedToken}`,
         },

@@ -1,5 +1,6 @@
 // src/services/api.ts
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
+const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+const API_BASE_URL = '${API_URL}/api';
 
 // Custom error class
 export class APIError extends Error {
@@ -401,7 +402,7 @@ export const peerAPI = {
 // ============= WEBSOCKET CONNECTION =============
 export const createWebSocketConnection = (sessionId: number) => {
   const token = getAuthToken();
-  const wsUrl = `ws://127.0.0.1:8000/ws/${sessionId}${token ? `?token=${token}` : ''}`;
+  const wsUrl = `ws://${API_URL}/ws/${sessionId}${token ? `?token=${token}` : ''}`;
   
   return new WebSocket(wsUrl);
 

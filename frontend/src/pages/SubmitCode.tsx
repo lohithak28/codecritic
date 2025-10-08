@@ -4,7 +4,7 @@ import { sessionAPI, submissionAPI, suggestionAPI, APIError } from '../services/
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { AlertCircle } from 'lucide-react';
-
+const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
 type SubmissionMethod = 'snippet' | 'file' | 'folder' | 'github';
 
 interface Suggestion {
@@ -134,7 +134,7 @@ export default function SubmitCode() {
   const loadUserData = async () => {
     try {
       const token = localStorage.getItem('token');
-      const userRes = await fetch('http://127.0.0.1:8000/api/users/me', {
+      const userRes = await fetch('${API_URL}/api/users/me', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const userData = await userRes.json();
@@ -188,7 +188,7 @@ export default function SubmitCode() {
       const rejectedSuggestions = currentSuggestions.filter(s => s.state === 'rejected');
 
       if (currentSuggestions.length > 0) {
-        const modifiedCodeResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/apply-modifications`, {
+        const modifiedCodeResponse = await fetch(`${API_URL}/api/sessions/${sid}/apply-modifications`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -222,7 +222,7 @@ export default function SubmitCode() {
     // Try to get session status
     let sessionStatus = 'active';
     try {
-      const statusResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}`, {
+      const statusResponse = await fetch(`${API_URL}/api/sessions/${sid}`, {
         headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
       });
       
@@ -281,7 +281,7 @@ export default function SubmitCode() {
   const groupSuggestionsByFile = async (sid: number, allSuggestions: Suggestion[]) => {
     try {
       const token = localStorage.getItem('token');
-      const filesResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/code`, {
+      const filesResponse = await fetch(`${API_URL}/api/sessions/${sid}/code`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const filesData = await filesResponse.json();
@@ -315,7 +315,7 @@ export default function SubmitCode() {
         
         if (fileReview.suggestions.length > 0) { 
           try {
-            const modifiedCodeResponse = await fetch(`http://127.0.0.1:8000/api/sessions/${sid}/apply-modifications`, {
+            const modifiedCodeResponse = await fetch(`${API_URL}/api/sessions/${sid}/apply-modifications`, {
               method: 'POST',
               headers: {
                 'Authorization': `Bearer ${token}`,
@@ -1141,7 +1141,7 @@ function FolderUploadForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       const token = localStorage.getItem('token');
-      const response = await fetch('http://127.0.0.1:8000/api/reviews/start-folder', {
+      const response = await fetch('${API_URL}/api/reviews/start-folder', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,

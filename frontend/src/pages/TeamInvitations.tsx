@@ -13,8 +13,8 @@ interface TeamInvitation {
   leader_email: string;
   invited_at: string;
 }
-
-const API_BASE = 'http://127.0.0.1:8000';
+const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+const API_BASE = '${API_URL}';
 
 const TeamInvitations = () => {
   const navigate = useNavigate();

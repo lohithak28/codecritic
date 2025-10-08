@@ -6,8 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, Mail, CheckCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
+const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+const API_BASE_URL = '${API_URL}/api';
 
 const Signup = () => {
   const [currentStep, setCurrentStep] = useState('signup'); // 'signup' or 'verification'
