@@ -520,7 +520,7 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     )
 
     # Build reset link
-    reset_link = f"{FRONTEND_URL}/api/reset-password?token={reset_token}"
+    reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
 
     # Send email
     try:

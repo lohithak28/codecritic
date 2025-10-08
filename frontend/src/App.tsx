@@ -8,6 +8,7 @@ import Index from "./pages/Index.jsx";
 import Login from "./pages/Login.jsx";
 import Signup from "./pages/Signup.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
+import ResetPassword from './pages/ResetPassword';
 import Dashboard from "./pages/Dashboard.jsx";
 import CodeReview from "./pages/CodeReview.jsx";
 import Teams from "./pages/Teams.jsx";
@@ -41,7 +42,7 @@ const App = () => (
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/login-success" element={<LoginSuccess />} />
             <Route path="/invitations" element={<TeamInvitations />} />
-
+            <Route path="/reset-password" element={<ResetPassword />} /> 
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="/submit" element={<SubmitCode />} />
             <Route path="*" element={<NotFound />} />
