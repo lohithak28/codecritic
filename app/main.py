@@ -22,9 +22,10 @@ from passlib.context import CryptContext
 from jose import JWTError, jwt
 from datetime import datetime, timedelta
 import json
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+# import smtplib
+# from email.mime.text import MIMEText
+# from email.mime.multipart import MIMEMultipart
+
 import random
 import string
 import google.generativeai as genai
@@ -41,8 +42,11 @@ from fastapi.responses import RedirectResponse
 from app.gemini_client import is_supported_file, detect_language_from_extension, get_modified_code # <--- Make sure 'get_modified_code' is here!
 import tempfile
 import platform
+from sendgrid import SendGridAPIClient
+from sendgrid.helpers.mail import Mail
 load_dotenv()
 # Environment-based URL configuration
+from .models import FileBlob 
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
 
@@ -93,6 +97,7 @@ EMAIL_PASSWORD = os.getenv('EMAIL_PASSWORD')
 SMTP_SERVER = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
 SMTP_PORT = int(os.getenv('SMTP_PORT', 587))
 
+
 # Google OAuth configuration
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID')
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET')
@@ -129,7 +134,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
 # --- Email Utility Functions ---
 def generate_verification_code():
     return ''.join(random.choices(string.digits, k=6))
-def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bool:
+#def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bool:
     """
     Send password reset email with comprehensive error handling
     """
@@ -215,8 +220,8 @@ def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bo
         
     except Exception as e:
         print(f"❌ Unexpected Error: {type(e).__name__}: {e}")
-        return False
-def send_verification_email(email, code):
+        return False #
+#def send_verification_email(email, code):
     try:
         msg = MIMEMultipart()
         msg['From'] = EMAIL_USER
@@ -245,9 +250,106 @@ def send_verification_email(email, code):
         return True
     except Exception as e:
         print(f"Error sending email: {e}")
-        return False
+        return False #
 
+
+SENDGRID_API_KEY = os.getenv('SENDGRID_API_KEY')
+
+def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bool:
+    """Send password reset using SendGrid"""
+    try:
+        message = Mail(
+            from_email=(os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'), 'CodeCritic'),
+            to_emails=email,
+            subject='CodeCritic - Password Reset Request',
+            html_content=f'''
+            <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #4f46e5;">Password Reset Request</h2>
+                    <p>Hi {user_name},</p>
+                    <p>We received a request to reset your password for your CodeCritic account.</p>
+                    <p style="margin: 30px 0;">
+                        <a href="{reset_link}" 
+                           style="display: inline-block; padding: 12px 24px; background: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                           Reset Password
+                        </a>
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        This link will expire in 30 minutes.
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        If you didn't request this password reset, please ignore this email.
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                    <p style="color: #999; font-size: 12px;">
+                        CodeCritic - Code Review Platform
+                    </p>
+                </div>
+            </body>
+            </html>
+            '''
+        )
+        
+        sg = SendGridAPIClient(os.getenv('SENDGRID_API_KEY'))
+        response = sg.send(message)
+        
+        if response.status_code == 202:
+            print(f"✅ Password reset email sent to {email}")
+            return True
+        else:
+            print(f"⚠️ SendGrid returned status: {response.status_code}")
+            return False
+            
+    except Exception as e:
+        print(f"❌ SendGrid error: {e}")
+        return False
 # --- Authentication Endpoints ---
+def send_verification_email(email: str, code: str) -> bool:
+    """Send email verification code using SendGrid"""
+    try:
+        message = Mail(
+            from_email=(os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'), 'CodeCritic'),
+            to_emails=email,
+            subject='CodeCritic - Email Verification',
+            html_content=f'''
+            <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #4f46e5;">Welcome to CodeCritic!</h2>
+                    <p>Your verification code is:</p>
+                    <p style="font-size: 32px; font-weight: bold; color: #4f46e5; letter-spacing: 8px; text-align: center; margin: 30px 0;">
+                        {code}
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        This code will expire in 10 minutes.
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        If you didn't request this verification, please ignore this email.
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                    <p style="color: #999; font-size: 12px;">
+                        CodeCritic - Code Review Platform
+                    </p>
+                </div>
+            </body>
+            </html>
+            '''
+        )
+        
+        sg = SendGridAPIClient(os.getenv('SENDGRID_API_KEY'))
+        response = sg.send(message)
+        
+        if response.status_code == 202:
+            print(f"✅ Verification email sent to {email}")
+            return True
+        else:
+            print(f"⚠️ SendGrid returned status: {response.status_code}")
+            return False
+            
+    except Exception as e:
+        print(f"❌ Error sending verification email: {e}")
+        return False
 @app.post("/api/signup")
 def signup(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
@@ -586,11 +688,10 @@ def google_callback( code: str = Query(...),
         import traceback
         traceback.print_exc()
         return RedirectResponse(url=f"{FRONTEND_URL}/login?error=google_auth_failed")  # ✅ USE THIS
-
 @app.post("/api/resend-verification")
 def resend_verification(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
-    Resend verification code
+    Resend verification code securely using SendGrid
     """
     email = payload.get("email")
     
@@ -598,20 +699,49 @@ def resend_verification(payload: dict = Body(...), db: Session = Depends(get_db)
         raise HTTPException(status_code=400, detail="Email is required")
     
     user = crud.get_user_by_email(db, email)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
     
-    if user.is_verified:
-        raise HTTPException(status_code=400, detail="Email is already verified")
+    # Always return success message to avoid leaking info
+    generic_response = {"message": "If an account with that email exists, a verification code has been sent."}
+
+    # If user doesn't exist or already verified, return generic message
+    if not user or user.is_verified:
+        return generic_response
     
+    # Generate new verification code
     verification_code = generate_verification_code()
     
-    if not send_verification_email(email, verification_code):
-        raise HTTPException(status_code=500, detail="Failed to send verification email")
+    # Send email using SendGrid
+    try:
+        
+
+        message = Mail(
+            from_email=('lohitha.kunduru28@gmail.com', 'CodeCritic'),
+            to_emails=email,
+            subject='CodeCritic - Email Verification',
+            html_content=f'''
+            <html>
+            <body>
+                <h2>Welcome to CodeCritic!</h2>
+                <p>Your verification code is: <strong style="font-size: 24px; color: #4f46e5;">{verification_code}</strong></p>
+                <p>This code will expire in 10 minutes.</p>
+                <p>If you didn't request this verification, please ignore this email.</p>
+            </body>
+            </html>
+            '''
+        )
+
+        sg = SendGridAPIClient(SENDGRID_API_KEY)
+        response = sg.send(message)
+        if response.status_code != 202:
+            print(f"⚠️ SendGrid returned status {response.status_code} for {email}")
     
+    except Exception as e:
+        print(f"❌ SendGrid error for {email}: {e}")
+
+    # Update verification code in DB (regardless of email success)
     crud.update_verification_code(db, user.id, verification_code)
     
-    return {"message": "Verification code sent successfully"}
+    return generic_response
 
 @app.post("/api/token")
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
@@ -1099,13 +1229,13 @@ async def submit_review(
             try:
     # Replace the existing delete() call with this try/except block
                 db.query(FileBlob).filter(
-                    FileBlob.submission_id == submission_id
+                    FileBlob.submission_id == submission.id
                 ).delete(synchronize_session=False)
                 db.commit()
-                print(f"[DEBUG] Successfully cleaned up submission {submission_id}")
+                print(f"[DEBUG] Successfully cleaned up submission {submission.id}")
             except Exception as e:
                 db.rollback()
-                print(f"[CLEANUP WARNING] Could not fully clean up submission {submission_id}: {e}")
+                print(f"[CLEANUP WARNING] Could not fully clean up submission {submission.id}: {e}")
     # Don't raise the exception - this prevents the 500 error
         
         file_blob = crud.add_file_blob(
@@ -1720,36 +1850,50 @@ def get_user_invitations_count(
     }
 # Email utility for team invitations
 # Email utility for team invitations
-def send_team_invitation_email(email, leader_name, team_name):
-    """Send team invitation email"""
+def send_team_invitation_email(email: str, leader_name: str, team_name: str) -> bool:
+    """Send team invitation email using SendGrid"""
     try:
-        msg = MIMEMultipart()
-        msg['From'] = EMAIL_USER
-        msg['To'] = email
-        msg['Subject'] = f"Team Invitation from {leader_name}"
+        message = Mail(
+            from_email=(os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'), 'CodeCritic'),
+            to_emails=email,
+            subject=f'Team Invitation from {leader_name}',
+            html_content=f'''
+            <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #4f46e5;">You've been invited to join a team!</h2>
+                    <p><strong>{leader_name}</strong> has invited you to join their team: <strong>{team_name}</strong></p>
+                    <p style="margin: 30px 0;">
+                        <a href="{FRONTEND_URL}/invitations" 
+                           style="display: inline-block; padding: 12px 24px; background: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                           View Invitation
+                        </a>
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        Please log in to CodeCritic to accept or decline this invitation.
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                    <p style="color: #999; font-size: 12px;">
+                        CodeCritic - Code Review Platform
+                    </p>
+                </div>
+            </body>
+            </html>
+            '''
+        )
         
-        body = f"""
-        <html>  
-        <body>
-            <h2>You've been invited to join a team!</h2>
-            <p><strong>{leader_name}</strong> has invited you to join their team: <strong>{team_name}</strong></p>
-            <p>Please log in to CodeCritic to accept or decline this invitation.</p>
-            <p><a href="https://codecritic-three.vercel.app/invitations">View Invitations</a></p>
-        </body>
-        </html>
-        """
+        sg = SendGridAPIClient(os.getenv('SENDGRID_API_KEY'))
+        response = sg.send(message)
         
-        msg.attach(MIMEText(body, 'html'))
-        
-        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
-        server.starttls()
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        
-        return True
+        if response.status_code == 202:
+            print(f"✅ Team invitation sent to {email}")
+            return True
+        else:
+            print(f"⚠️ SendGrid returned status: {response.status_code}")
+            return False
+            
     except Exception as e:
-        print(f"Error sending team invitation email: {e}")
+        print(f"❌ Error sending team invitation: {e}")
         return False
 # ============= SUGGESTION ACTION ENDPOINTS =============
 

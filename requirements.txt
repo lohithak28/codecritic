@@ -1,4 +1,4 @@
-﻿annotated-types==0.7.0
+annotated-types==0.7.0
 anyio==4.10.0
 cachetools==5.5.2
 certifi==2025.8.3
@@ -15,7 +15,7 @@ google-generativeai==0.8.5
 googleapis-common-protos==1.70.0
 grpcio==1.75.0
 grpcio-status==1.71.2
-h11==0.16.0
+h11>=0.13,<0.15
 httplib2==0.31.0
 httptools==0.6.4
 idna==3.10
@@ -41,6 +41,7 @@ uvicorn==0.35.0
 watchfiles==1.1.0
 websockets==15.0.1
 sqlalchemy==1.4.51
+psycopg2-binary==2.9.7
 celery==5.3.1
 google-auth
 google-auth-oauthlib  
@@ -51,16 +52,11 @@ Flask-SQLAlchemy==3.0.5
 Werkzeug==2.3.7
 Authlib==1.2.1
 PyJWT==2.8.0
-pylint
-psycopg2          
-wheel
+psycopg2-binary==2.9.7
+python-jose
 passlib
 python-multipart
 email-validator
-GitPython
-python-jose
-
-
-
-
-
+sendgrid==6.11.0
+redis
+celery
