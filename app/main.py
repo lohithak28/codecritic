@@ -358,7 +358,7 @@ def google_callback( code: str = Query(...),
             error_msg = token_json.get('error_description', 'Unknown error')
             print(f"Error from Google token exchange: {error_msg}")
             print(f"Full error response: {token_json}")
-            return RedirectResponse(url="http://127.0.0.1:3000/login?error=google_auth_failed")
+            return RedirectResponse(url=f"{FRONTEND_URL}/login?error=google_auth_failed")  # ✅ FIXED
         
         access_token = token_json["access_token"]
         print("Access token received. Fetching user info...")
