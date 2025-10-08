@@ -251,7 +251,7 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
     email = payload.get("email")
     password = payload.get("password")
-    
+    print(f"[LOGIN] Attempt for email: {email}")
     if not email or not password:
         raise HTTPException(status_code=400, detail="Email and password are required")
     

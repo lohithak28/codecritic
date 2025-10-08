@@ -27,7 +27,7 @@ celery_app.conf.update(
     enable_utc=True,
 )
 
-API_BASE_URL = os.getenv('API_BASE_URL', 'http://localhost:8000')
+API_BASE_URL = os.getenv("VITE_API_URL", "http://127.0.0.1:8000")
 
 @celery_app.task(name='process_review_task', bind=True)
 def process_review_task(self, session_id: int):
