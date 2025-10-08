@@ -41,12 +41,27 @@ from app.gemini_client import is_supported_file, detect_language_from_extension,
 import tempfile
 import platform
 load_dotenv()
+# Environment-based URL configuration
 
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:3000")
+
+
+
+print(f"🔧 Backend URL: {BACKEND_URL}")
+
+print(f"🔧 Frontend URL: {FRONTEND_URL}")
 app = FastAPI(title="CodeCritic - API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000","http://127.0.0.1:3000","https://codecritic-three.vercel.app"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://codecritic-three.vercel.app",
+        "https://codecritic-backend-g9nw.onrender.com"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -278,7 +293,7 @@ def google_login(request: Request):
     Initiate Google OAuth login (v2 endpoint, proper parameters)
     """
     try:
-        redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
+        redirect_uri = f"{BACKEND_URL}/api/auth/google/callback"  # ✅ USE THIS
 
         if not GOOGLE_CLIENT_ID:
             raise HTTPException(status_code=500, detail="Google Client ID not configured")
@@ -319,7 +334,8 @@ def google_callback( code: str = Query(...),
     Handle Google OAuth callback
     """
     try:
-        redirect_uri = "http://127.0.0.1:8000/api/auth/google/callback"
+        redirect_uri = f"{BACKEND_URL}/api/auth/google/callback"  # ✅ USE THIS
+
         
         token_url = "https://oauth2.googleapis.com/token"
         token_data = {
@@ -393,7 +409,7 @@ def google_callback( code: str = Query(...),
         jwt_token = create_access_token(data={"user_id": user.id})
         print(f"JWT token created for user ID: {user.id}")
         
-        frontend_redirect = f"http://127.0.0.1:3000/login-success?token={jwt_token}"
+        frontend_redirect = f"{FRONTEND_URL}/login-success?token={jwt_token}"  # ✅ USE THIS
         print(f"Redirecting to: {frontend_redirect}")
         
         return RedirectResponse(url=frontend_redirect)
@@ -403,15 +419,15 @@ def google_callback( code: str = Query(...),
         if 'token_response' in locals():
             print(f"Token response status: {token_response.status_code}")
             print(f"Token response content: {token_response.text}")
-        return RedirectResponse(url="http://127.0.0.1:3000/login?error=token_exchange_failed")
+        return RedirectResponse(url=f"{FRONTEND_URL}/login?error=token_exchange_failed")  # ✅ USE THIS
     except http_requests.exceptions.RequestException as req_e:
         print(f"Request error during Google OAuth: {req_e}")
-        return RedirectResponse(url="http://127.0.0.1:3000/login?error=network_error")
+        return RedirectResponse(url=f"{FRONTEND_URL}/login?error=network_error")  # ✅ USE THIS
     except Exception as e:
         print(f"Unexpected error during Google OAuth: {e}")
         import traceback
         traceback.print_exc()
-        return RedirectResponse(url="http://127.0.0.1:3000/login?error=google_auth_failed")
+        return RedirectResponse(url=f"{FRONTEND_URL}/login?error=google_auth_failed")  # ✅ USE THIS
 
 @app.post("/api/resend-verification")
 def resend_verification(payload: dict = Body(...), db: Session = Depends(get_db)):
