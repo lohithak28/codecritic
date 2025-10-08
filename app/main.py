@@ -128,7 +128,102 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
 # --- Email Utility Functions ---
 def generate_verification_code():
     return ''.join(random.choices(string.digits, k=6))
-
+def send_password_reset_email(email: str, user_name: str, reset_link: str) -> bool:
+    """
+    Send password reset email with comprehensive error handling
+    """
+    # Check if email is configured
+    if not EMAIL_USER or not EMAIL_PASSWORD:
+        print("⚠️ Email credentials not configured")
+        return False
+    
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = EMAIL_USER
+        msg['To'] = email
+        msg['Subject'] = "CodeCritic - Password Reset Request"
+        
+        body = f"""
+        <html>
+        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                <h2 style="color: #4f46e5;">Password Reset Request</h2>
+                <p>Hi {user_name},</p>
+                <p>We received a request to reset your password for your CodeCritic account.</p>
+                <p style="margin: 30px 0;">
+                    <a href="{reset_link}" 
+                       style="display: inline-block; padding: 12px 24px; background: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                       Reset Password
+                    </a>
+                </p>
+                <p style="color: #666; font-size: 14px;">
+                    This link will expire in 30 minutes.
+                </p>
+                <p style="color: #666; font-size: 14px;">
+                    If you didn't request this password reset, please ignore this email.
+                </p>
+                <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                <p style="color: #999; font-size: 12px;">
+                    CodeCritic - Code Review Platform
+                </p>
+            </div>
+        </body>
+        </html>
+        """
+        
+        msg.attach(MIMEText(body, 'html'))
+        
+        # Try connecting with timeout and proper error handling
+        print(f"📧 Attempting to send email to {email}...")
+        print(f"   SMTP Server: {SMTP_SERVER}:{SMTP_PORT}")
+        
+        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=30)
+        server.ehlo()
+        server.starttls()
+        server.ehlo()
+        
+        print(f"   Logging in as: {EMAIL_USER}")
+        server.login(EMAIL_USER, EMAIL_PASSWORD)
+        
+        print(f"   Sending message...")
+        server.send_message(msg)
+        server.quit()
+        
+        print(f"✅ Email sent successfully to {email}")
+        return True
+        
+    except smtplib.SMTPAuthenticationError as e:
+        print(f"❌ SMTP Authentication Error: {e}")
+        print("   Check your EMAIL_USER and EMAIL_PASSWORD")
+        return False
+        
+    except smtplib.SMTPException as e:
+        print(f"❌ SMTP Error: {e}")
+        return False
+        
+    except socket.gaierror as e:
+        print(f"❌ DNS/Network Error: {e}")
+        print(f"   Cannot resolve {SMTP_SERVER}")
+        return False
+        
+    except socket.timeout as e:
+        print(f"❌ Connection Timeout: {e}")
+        return False
+        
+    except OSError as e:
+        if e.errno == 101:
+            print(f"❌ Network Unreachable Error")
+            print("   Render may be blocking SMTP connections")
+            print("   Consider using SendGrid or Resend instead")
+        else:
+            print(f"❌ OS Error: {e}")
+        return False
+        
+    except Exception as e:
+        print(f"❌ Unexpected Error: {type(e).__name__}: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
 def send_verification_email(email, code):
     try:
         msg = MIMEMultipart()
@@ -279,7 +374,7 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
 @app.post("/api/forgot-password")
 def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
-    Handle forgot password request by sending a real reset link via Gmail
+    Handle forgot password request - sends email synchronously
     """
     email = payload.get("email")
 
@@ -287,8 +382,10 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Email is required")
 
     user = crud.get_user_by_email(db, email)
+    
+    # Don't leak user existence
     if not user:
-        # Don't leak user existence info
+        print(f"⚠️ Password reset requested for non-existent email: {email}")
         return {"message": "If an account with that email exists, a password reset link has been sent."}
 
     # Generate reset token
@@ -300,42 +397,22 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     # Build reset link
     reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
 
-    # Compose email
-    msg = MIMEMultipart()
-    msg["From"] = EMAIL_USER
-    msg["To"] = email
-    msg["Subject"] = "CodeCritic - Password Reset Request"
-
-    body = f"""
-    <html>
-    <body>
-        <h2>Password Reset Request</h2>
-        <p>Hi {user.full_name or user.username},</p>
-        <p>Click the link below to reset your password:</p>
-        <a href="{reset_link}" 
-           style="display:inline-block;padding:10px 20px;background:#4f46e5;color:white;text-decoration:none;border-radius:6px;">
-           Reset Password
-        </a>
-        <p>This link will expire in 30 minutes.</p>
-        <p>If you didn't request a password reset, please ignore this email.</p>
-    </body>
-    </html>
-    """
-
-    msg.attach(MIMEText(body, "html"))
-
+    # Send email directly (not via Celery)
     try:
-        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
-        server.starttls()
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"✅ Password reset email sent to {email}")
+        success = send_password_reset_email(user.email, user.full_name or user.username, reset_link)
+        
+        if success:
+            print(f"✅ Password reset email sent to {email}")
+            return {"message": "Password reset link sent successfully"}
+        else:
+            print(f"❌ Failed to send email to {email}")
+            # Return success to user anyway (security best practice)
+            return {"message": "If an account with that email exists, a password reset link has been sent."}
+            
     except Exception as e:
-        print(f"❌ Error sending reset email: {e}")
-        raise HTTPException(status_code=500, detail="Failed to send password reset email")
-
-    return {"message": "Password reset link sent successfully"}
+        print(f"❌ Error in password reset: {e}")
+        # Return success to user anyway
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
 @app.post("/api/reset-password")
 def reset_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
