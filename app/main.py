@@ -279,7 +279,7 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
 @app.post("/api/forgot-password")
 def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
-    Handle forgot password request by sending a reset link (placeholder)
+    Handle forgot password request by sending a real reset link via Gmail
     """
     email = payload.get("email")
 
@@ -288,11 +288,85 @@ def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
 
     user = crud.get_user_by_email(db, email)
     if not user:
+        # Don't leak user existence info
         return {"message": "If an account with that email exists, a password reset link has been sent."}
-    
-    print(f"Password reset requested for {email}. (Note: No email was actually sent)")
+
+    # Generate reset token
+    reset_token = create_access_token(
+        data={"user_id": user.id, "purpose": "password_reset"},
+        expires_delta=timedelta(minutes=30)
+    )
+
+    # Build reset link
+    reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
+
+    # Compose email
+    msg = MIMEMultipart()
+    msg["From"] = EMAIL_USER
+    msg["To"] = email
+    msg["Subject"] = "CodeCritic - Password Reset Request"
+
+    body = f"""
+    <html>
+    <body>
+        <h2>Password Reset Request</h2>
+        <p>Hi {user.full_name or user.username},</p>
+        <p>Click the link below to reset your password:</p>
+        <a href="{reset_link}" 
+           style="display:inline-block;padding:10px 20px;background:#4f46e5;color:white;text-decoration:none;border-radius:6px;">
+           Reset Password
+        </a>
+        <p>This link will expire in 30 minutes.</p>
+        <p>If you didn't request a password reset, please ignore this email.</p>
+    </body>
+    </html>
+    """
+
+    msg.attach(MIMEText(body, "html"))
+
+    try:
+        server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
+        server.starttls()
+        server.login(EMAIL_USER, EMAIL_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"✅ Password reset email sent to {email}")
+    except Exception as e:
+        print(f"❌ Error sending reset email: {e}")
+        raise HTTPException(status_code=500, detail="Failed to send password reset email")
 
     return {"message": "Password reset link sent successfully"}
+@app.post("/api/reset-password")
+def reset_password(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """
+    Handle password reset using token from email
+    """
+    token = payload.get("token")
+    new_password = payload.get("new_password")
+
+    if not token or not new_password:
+        raise HTTPException(status_code=400, detail="Token and new password are required")
+
+    try:
+        payload_data = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload_data.get("purpose") != "password_reset":
+            raise HTTPException(status_code=400, detail="Invalid token purpose")
+
+        user_id = payload_data.get("user_id")
+        user = crud.get_user(db, user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        user.hashed_password = get_password_hash(new_password)
+        db.commit()
+        db.refresh(user)
+
+        return {"message": "Password reset successful"}
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=400, detail="Reset token expired")
+    except JWTError:
+        raise HTTPException(status_code=400, detail="Invalid reset token")
 
 
 @app.get("/api/auth/google")
