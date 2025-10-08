@@ -464,56 +464,6 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
             "username": user.username
         }
     }
-
-@app.post("/api/forgot-password")
-def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
-    """
-    Handle forgot password request by sending a reset link via email
-    """
-    email = payload.get("email")
-
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required")
-
-    user = crud.get_user_by_email(db, email)
-    
-    # Security: Don't reveal if user exists
-    if not user:
-        print(f"⚠️ Password reset requested for non-existent email: {email}")
-        return {"message": "If an account with that email exists, a password reset link has been sent."}
-
-    # Generate reset token
-    reset_token = create_access_token(
-        data={"user_id": user.id, "purpose": "password_reset"},
-        expires_delta=timedelta(minutes=30)
-    )
-
-    # Build reset link
-    reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
-
-    # Send email
-    try:
-        success = send_password_reset_email(
-            email=user.email,
-            user_name=user.full_name or user.username,
-            reset_link=reset_link
-        )
-        
-        if success:
-            print(f"✅ Password reset email sent to {email}")
-        else:
-            print(f"❌ Failed to send email to {email}")
-        
-        # Always return success message (security best practice)
-        return {"message": "If an account with that email exists, a password reset link has been sent."}
-            
-    except Exception as e:
-        print(f"❌ Error in password reset: {e}")
-        import traceback
-        traceback.print_exc()
-        
-        # Still return success to user (don't leak info)
-        return {"message": "If an account with that email exists, a password reset link has been sent."}
 @app.post("/api/reset-password")
 def reset_password(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
@@ -545,6 +495,56 @@ def reset_password(payload: dict = Body(...), db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Reset token expired")
     except JWTError:
         raise HTTPException(status_code=400, detail="Invalid reset token")
+
+@app.post("/api/forgot-password")
+def forgot_password(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """
+    Handle forgot password request by sending a reset link via email
+    """
+    email = payload.get("email")
+
+    if not email:
+        raise HTTPException(status_code=400, detail="Email is required")
+
+    user = crud.get_user_by_email(db, email)
+    
+    # Security: Don't reveal if user exists
+    if not user:
+        print(f"⚠️ Password reset requested for non-existent email: {email}")
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
+
+    # Generate reset token
+    reset_token = create_access_token(
+        data={"user_id": user.id, "purpose": "password_reset"},
+        expires_delta=timedelta(minutes=30)
+    )
+
+    # Build reset link
+    reset_link = f"{FRONTEND_URL}/api/reset-password?token={reset_token}"
+
+    # Send email
+    try:
+        success = send_password_reset_email(
+            email=user.email,
+            user_name=user.full_name or user.username,
+            reset_link=reset_link
+        )
+        
+        if success:
+            print(f"✅ Password reset email sent to {email}")
+        else:
+            print(f"❌ Failed to send email to {email}")
+        
+        # Always return success message (security best practice)
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
+            
+    except Exception as e:
+        print(f"❌ Error in password reset: {e}")
+        import traceback
+        traceback.print_exc()
+        
+        # Still return success to user (don't leak info)
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
 
 
 @app.get("/api/auth/google")
