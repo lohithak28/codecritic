@@ -25,6 +25,8 @@ const Login = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
+    console.log("Resolved API_URL:", API_URL);
+    console.log("Resolved API_BASE_URL:", API_BASE_URL);
     const urlParams = new URLSearchParams(location.search);
     const token = urlParams.get('token');
     const error = urlParams.get('error');

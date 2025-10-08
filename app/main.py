@@ -53,7 +53,15 @@ print(f"🔧 Backend URL: {BACKEND_URL}")
 
 print(f"🔧 Frontend URL: {FRONTEND_URL}")
 app = FastAPI(title="CodeCritic - API")
-
+@app.get("/")
+async def root():
+    return {
+        "status": "online",
+        "service": "CodeCritic API",
+        "backend_url": BACKEND_URL,
+        "docs": f"{BACKEND_URL}/docs",
+        "health": f"{BACKEND_URL}/api/health"
+    }
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
