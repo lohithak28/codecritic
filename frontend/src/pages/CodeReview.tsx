@@ -17,8 +17,14 @@ interface Suggestion {
   original_code?: string;
   explanation?: string;
   state: string;
+  reviewed_by?: {  // ✅ ADD THIS
+    id: number;
+    username: string;
+    email: string;
+  };
+  reviewed_at?: string;  // ✅ ADD THIS
 }
-
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const CodeReview = () => {
   const { sessionId } = useParams();
   const [code, setCode] = useState('');
@@ -32,13 +38,31 @@ const CodeReview = () => {
 
   // Create session on mount if no sessionId from URL
   useEffect(() => {
-    if (!activeSession) {
-      createNewSession();
-    } else {
-      // If we have a session ID from URL, fetch its suggestions
-      fetchSuggestions();
+  if (!activeSession) return;
+  
+  // ✅ Connect to WebSocket
+  const wsUrl = API_URL.replace('http', 'ws');
+  const token = localStorage.getItem('token');
+  const ws = new WebSocket(`${wsUrl}/ws/${activeSession}?token=${token}`);
+  
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      
+      if (data.type === 'peer_reviewed_suggestion') {
+        fetchSuggestions(); // Reload suggestions
+        // Show toast notification
+      } else if (data.type === 'suggestions') {
+        fetchSuggestions();
+      }
+    } catch (error) {
+      console.error('WebSocket error:', error);
     }
-  }, []);
+  };
+  
+  return () => ws.close();
+}, [activeSession]);
+   
 
   const createNewSession = async () => {
     try {
@@ -124,8 +148,8 @@ const CodeReview = () => {
     if (!activeSession) return;
 
     try {
-      const response = await sessionAPI.getSuggestions(activeSession);
-      setSuggestions(response);
+      const response = await sessionAPI.getSuggestionsWithReviewers(activeSession);
+      setSuggestions(response.suggestions);
       setIsLoading(false);
 
       if (response.length === 0) {

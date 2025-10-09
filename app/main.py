@@ -1120,34 +1120,97 @@ def get_session_status(
         "total_suggestions": total_suggestions,
         "created_at": session.created_at.isoformat()
     }
+# Update the suggestion action endpoint to notify others
 @app.post("/api/suggestions/{suggestion_id}/action")
-def suggestion_action(
+async def suggestion_action(
     suggestion_id: int,
     payload: schemas.SuggestionAction,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    s = crud.apply_suggestion_action(db, suggestion_id, current_user.id, payload.action, payload.comment, payload.reject_reason)
+    s = crud.apply_suggestion_action(
+        db, 
+        suggestion_id, 
+        current_user.id, 
+        payload.action, 
+        payload.comment, 
+        payload.reject_reason
+    )
+    
     if not s:
         raise HTTPException(status_code=404, detail="Suggestion not found")
 
     sess_id = s.file.session_id
-    import asyncio
-    asyncio.create_task(manager.send_to_session(str(sess_id), {"type": "suggestion_update", "suggestion_id": suggestion_id, "action": payload.action}))
+    
+    # Notify session about update
+    await manager.send_to_session(str(sess_id), {
+        "type": "suggestion_update",
+        "suggestion_id": suggestion_id,
+        "action": payload.action,
+        "reviewer": current_user.username,
+        "reviewer_name": current_user.full_name or current_user.username
+    })
+    
+    # ✅ NEW: Notify session owner if reviewer made the change
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == sess_id
+    ).first()
+    
+    if session and session.initiator_id != current_user.id:
+        await manager.send_personal_message(
+            {
+                "type": "peer_reviewed_suggestion",
+                "session_id": sess_id,
+                "suggestion_id": suggestion_id,
+                "action": payload.action,
+                "reviewer": current_user.username,
+                "reviewer_name": current_user.full_name or current_user.username,
+                "message": f"{current_user.full_name or current_user.username} {payload.action} a suggestion"
+            },
+            session.initiator_id
+        )
+    
     return {"status": "ok", "suggestion_state": s.state}
 
 @app.post("/api/worker/notify")
-def worker_notify(payload: dict, db: Session = Depends(get_db)):
+async def worker_notify(payload: dict, db: Session = Depends(get_db)):
     session_id = payload.get("session_id")
     suggestions = payload.get("suggestions", [])
     inserted = []
+    
     if suggestions:
         inserted = crud.bulk_create_suggestions(db, suggestions)
-
-    import asyncio
-    asyncio.create_task(manager.send_to_session(str(session_id), {"type": "suggestions", "items": [{"id": s.id, "message": s.message, "severity": s.severity} for s in inserted]}))
+    
+    # Get session to find submitter
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    # Notify all connected clients about new suggestions
+    await manager.send_to_session(str(session_id), {
+        "type": "suggestions",
+        "items": [{"id": s.id, "message": s.message, "severity": s.severity} for s in inserted]
+    })
+    
+    # ✅ NEW: Notify peer reviewers
+    if session:
+        peer_reviewers = db.query(models.PeerReviewer).filter(
+            models.PeerReviewer.session_id == session_id,
+            models.PeerReviewer.status == "accepted"
+        ).all()
+        
+        for peer in peer_reviewers:
+            await manager.send_personal_message(
+                {
+                    "type": "new_suggestions_available",
+                    "session_id": session_id,
+                    "count": len(inserted),
+                    "message": f"{len(inserted)} new suggestions available for review"
+                },
+                peer.user_id
+            )
+    
     return {"status": "notified", "created": len(inserted)}
-
 @app.websocket("/ws/{session_id}")
 async def websocket_endpoint(
     websocket: WebSocket,
@@ -1172,6 +1235,35 @@ async def websocket_endpoint(
         manager.disconnect(session_id, websocket, user_id)
 
 # ============= REVIEW SUBMISSION ENDPOINT =============
+async def notify_peer_reviewers_of_submission(db: Session, session_id: int, submitter: models.User):
+    """
+    Notify all accepted peer reviewers that new code has been submitted
+    """
+    peer_reviewers = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.status == "accepted"
+    ).all()
+    
+    for peer in peer_reviewers:
+        # Send WebSocket notification
+        await manager.send_personal_message(
+            {
+                "type": "new_code_submission",
+                "session_id": session_id,
+                "submitter": submitter.username,
+                "submitter_name": submitter.full_name or submitter.username,
+                "message": f"{submitter.full_name or submitter.username} submitted new code for review"
+            },
+            peer.user_id
+        )
+    
+    # Also broadcast to the session room
+    await manager.send_to_session(str(session_id), {
+        "type": "new_submission",
+        "session_id": session_id,
+        "submitter": submitter.username,
+        "timestamp": datetime.utcnow().isoformat()
+    })
 
 @app.post("/api/reviews/submit")
 async def submit_review(
@@ -1262,7 +1354,7 @@ async def submit_review(
         )
         
         process_review_task.delay(session_id)
-        
+        await notify_peer_reviewers_of_submission(db, session_id, current_user)
         return {
             "success": True,
             "message": "Code submitted for review",
@@ -1312,7 +1404,7 @@ async def submit_review(
                 )
             
             process_review_task.delay(session_id)
-            
+            await notify_peer_reviewers_of_submission(db, session_id, current_user)
             return {
                 "message": f"Repository cloned and {file_count} files queued for review",
                 "session_id": session_id,

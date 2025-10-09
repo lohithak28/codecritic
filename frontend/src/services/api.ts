@@ -155,7 +155,16 @@ export const sessionAPI = {
       body: JSON.stringify(data || {}),
     });
   },
-
+  getSuggestionsWithReviewers: async (sessionId: number) => {
+    const token = localStorage.getItem('token');
+    const response = await fetch(`${API_URL}/api/sessions/${sessionId}/suggestions-with-reviewers`, {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    if (!response.ok) throw new Error('Failed to load suggestions');
+    return response.json();
+  },
   listSessions: async () => {
     return authFetch(`${API_BASE_URL}/sessions`);
   },
@@ -451,7 +460,7 @@ export const teamAPI = {
       method: 'POST'
     });
   },
-
+  
   removeMember: async (memberId: number) => {
     return authFetch(`${API_BASE_URL}/teams/members/${memberId}`, {
       method: 'DELETE'

@@ -66,6 +66,12 @@ interface Suggestion {
   suggested_code?: string;
   explanation?: string;
   rejection_reason?: string;
+  reviewed_by?: {  // ✅ ADD THIS
+    id: number;
+    username: string;
+    email: string;
+  };
+  reviewed_at?: string;  // ✅ ADD THIS
 }
 
 interface CurrentUser {
@@ -217,6 +223,23 @@ const SuggestionCard: React.FC<{
               >
                 {suggestion.state}
               </Badge>
+              {/* Add this after the badges section */}
+{suggestion.reviewed_by && (
+  <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
+    <Users className="w-4 h-4 text-green-600" />
+    <div className="flex-1">
+      <p className="text-sm font-medium text-green-900">
+        Reviewed by: {suggestion.reviewed_by.username}
+      </p>
+      {suggestion.reviewed_at && (
+        <p className="text-xs text-green-600">
+          {new Date(suggestion.reviewed_at).toLocaleDateString()} at{' '}
+          {new Date(suggestion.reviewed_at).toLocaleTimeString()}
+        </p>
+      )}
+    </div>
+  </div>
+)}
             </div>
 
             <div className="space-y-2">
@@ -372,14 +395,16 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  const loadSuggestions = async (sessionId: number) => {
-    try {
-      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions`);
-      setSuggestions(data || []);
-    } catch (error) {
-      console.error('Failed to load suggestions:', error);
-    }
-  };
+  // Change line where you call loadSuggestions():
+const loadSuggestions = async (sessionId: number) => {
+  try {
+    // ✅ USE THE NEW ENDPOINT that includes reviewer info
+    const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
+    setSuggestions(data.suggestions || []);
+  } catch (error) {
+    console.error('Failed to load suggestions:', error);
+  }
+};
 
   const handleCreateSession = async () => {
     try {
