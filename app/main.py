@@ -2826,5 +2826,414 @@ def get_my_memberships(
         "memberships": membership_data,
         "count": len(membership_data)
     }
+# Add these endpoints to your main.py
+
+# ============= PEER REVIEW HISTORY ENDPOINTS =============
+
+@app.get("/api/peer-reviews/my-reviews")
+async def get_my_peer_reviews(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get all peer review sessions for current user (active and completed)
+    """
+    # Get all peer reviewer records for current user
+    peer_reviews = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"  # Only accepted invitations
+    ).all()
+    
+    active_reviews = []
+    completed_reviews = []
+    
+    for peer_review in peer_reviews:
+        session = peer_review.session
+        
+        # Count suggestions
+        total_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id == session.id
+        ).scalar()
+        
+        pending_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id == session.id,
+            models.Suggestion.state == models.SuggestionState.pending
+        ).scalar()
+        
+        # Count suggestions reviewed by this user
+        reviewed_by_me = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id == session.id,
+            models.Suggestion.user_id == current_user.id
+        ).scalar()
+        
+        review_data = {
+            "peer_review_id": peer_review.id,
+            "session_id": session.id,
+            "session_name": session.session_name or f"Session {session.id}",
+            "owner": {
+                "id": session.initiator.id,
+                "username": session.initiator.username,
+                "email": session.initiator.email,
+                "name": session.initiator.full_name or session.initiator.username
+            },
+            "branch": session.branch,
+            "status": session.status.value,
+            "total_suggestions": total_suggestions or 0,
+            "pending_suggestions": pending_suggestions or 0,
+            "reviewed_by_me": reviewed_by_me or 0,
+            "accepted_at": peer_review.added_at.isoformat(),
+            "last_activity": session.updated_at.isoformat() if session.updated_at else session.created_at.isoformat()
+        }
+        
+        # Determine if review is active or completed
+        if pending_suggestions > 0 or session.status == models.SessionStatus.ACTIVE:
+            active_reviews.append(review_data)
+        else:
+            completed_reviews.append(review_data)
+    
+    return {
+        "active_reviews": active_reviews,
+        "completed_reviews": completed_reviews,
+        "total_active": len(active_reviews),
+        "total_completed": len(completed_reviews)
+    }
+
+
+@app.post("/api/peer-reviews/{peer_review_id}/leave")
+async def leave_peer_review(
+    peer_review_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Leave a peer review session (mark as completed/inactive)
+    """
+    peer_review = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.id == peer_review_id,
+        models.PeerReviewer.user_id == current_user.id
+    ).first()
+    
+    if not peer_review:
+        raise HTTPException(status_code=404, detail="Peer review not found")
+    
+    # Instead of deleting, mark as "left"
+    peer_review.status = "left"
+    db.commit()
+    
+    # Notify session owner
+    session = peer_review.session
+    await manager.send_personal_message(
+        {
+            "type": "peer_reviewer_left",
+            "session_id": session.id,
+            "reviewer": current_user.username,
+            "message": f"{current_user.username} has left the review session"
+        },
+        session.initiator_id
+    )
+    
+    return {
+        "message": "Successfully left the review session",
+        "session_id": session.id
+    }
+
+
+@app.post("/api/peer-reviews/{peer_review_id}/rejoin")
+async def rejoin_peer_review(
+    peer_review_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Rejoin a peer review session that was previously left
+    """
+    peer_review = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.id == peer_review_id,
+        models.PeerReviewer.user_id == current_user.id
+    ).first()
+    
+    if not peer_review:
+        raise HTTPException(status_code=404, detail="Peer review not found")
+    
+    if peer_review.status != "left":
+        raise HTTPException(status_code=400, detail="You haven't left this review")
+    
+    # Rejoin
+    peer_review.status = "accepted"
+    db.commit()
+    
+    # Notify session owner
+    session = peer_review.session
+    await manager.send_personal_message(
+        {
+            "type": "peer_reviewer_rejoined",
+            "session_id": session.id,
+            "reviewer": current_user.username,
+            "message": f"{current_user.username} has rejoined the review session"
+        },
+        session.initiator_id
+    )
+    
+    return {
+        "message": "Successfully rejoined the review session",
+        "session_id": session.id
+    }
+
+
+@app.get("/api/peer-reviews/session/{session_id}/details")
+async def get_peer_review_session_details(
+    session_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get detailed information about a peer review session
+    """
+    # Verify peer reviewer access
+    peer_review = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status.in_(["accepted", "left"])
+    ).first()
+    
+    if not peer_review:
+        raise HTTPException(
+            status_code=403,
+            detail="You don't have access to this review session"
+        )
+    
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # Get file count
+    total_files = db.query(func.count(models.FileBlob.id)).filter(
+        models.FileBlob.session_id == session_id
+    ).scalar()
+    
+    # Get suggestion counts
+    total_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id
+    ).scalar()
+    
+    pending_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id,
+        models.Suggestion.state == models.SuggestionState.pending
+    ).scalar()
+    
+    accepted_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id,
+        models.Suggestion.state == models.SuggestionState.accepted
+    ).scalar()
+    
+    rejected_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id,
+        models.Suggestion.state == models.SuggestionState.rejected
+    ).scalar()
+    
+    # Get suggestions reviewed by current user
+    my_reviews = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id == session_id,
+        models.Suggestion.user_id == current_user.id
+    ).scalar()
+    
+    # Get all peer reviewers
+    peer_reviewers = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.status.in_(["accepted", "left"])
+    ).all()
+    
+    reviewers_data = []
+    for pr in peer_reviewers:
+        user = pr.user
+        # Count suggestions reviewed by this reviewer
+        reviewed_count = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id == session_id,
+            models.Suggestion.user_id == user.id
+        ).scalar()
+        
+        reviewers_data.append({
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "name": user.full_name or user.username,
+            "status": pr.status,
+            "reviewed_count": reviewed_count or 0,
+            "is_me": user.id == current_user.id
+        })
+    
+    return {
+        "session": {
+            "id": session.id,
+            "name": session.session_name or f"Session {session.id}",
+            "branch": session.branch,
+            "status": session.status.value,
+            "created_at": session.created_at.isoformat(),
+            "owner": {
+                "id": session.initiator.id,
+                "username": session.initiator.username,
+                "email": session.initiator.email,
+                "name": session.initiator.full_name or session.initiator.username
+            }
+        },
+        "statistics": {
+            "total_files": total_files or 0,
+            "total_suggestions": total_suggestions or 0,
+            "pending_suggestions": pending_suggestions or 0,
+            "accepted_suggestions": accepted_suggestions or 0,
+            "rejected_suggestions": rejected_suggestions or 0,
+            "reviewed_by_me": my_reviews or 0
+        },
+        "peer_reviewers": reviewers_data,
+        "my_status": peer_review.status
+    }
+
+
+@app.get("/api/peer-reviews/stats")
+async def get_peer_review_stats(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get overall peer review statistics for current user
+    """
+    # Total reviews participated in
+    total_reviews = db.query(func.count(models.PeerReviewer.id)).filter(
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status.in_(["accepted", "left"])
+    ).scalar()
+    
+    # Active reviews
+    active_peer_reviews = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).all()
+    
+    active_count = 0
+    for pr in active_peer_reviews:
+        pending = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id == pr.session_id,
+            models.Suggestion.state == models.SuggestionState.pending
+        ).scalar()
+        if pending > 0:
+            active_count += 1
+    
+    # Total suggestions reviewed
+    total_reviewed = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == current_user.id
+    ).scalar()
+    
+    # Accepted by me
+    accepted_by_me = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == current_user.id,
+        models.Suggestion.state == models.SuggestionState.accepted
+    ).scalar()
+    
+    # Rejected by me
+    rejected_by_me = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.user_id == current_user.id,
+        models.Suggestion.state == models.SuggestionState.rejected
+    ).scalar()
+    
+    return {
+        "total_reviews": total_reviews or 0,
+        "active_reviews": active_count,
+        "completed_reviews": (total_reviews or 0) - active_count,
+        "total_suggestions_reviewed": total_reviewed or 0,
+        "suggestions_accepted": accepted_by_me or 0,
+        "suggestions_rejected": rejected_by_me or 0,
+        "acceptance_rate": round((accepted_by_me / total_reviewed * 100), 2) if total_reviewed else 0
+    }
+@app.get("/api/metrics/global")
+def get_global_metrics(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Get aggregated metrics across ALL sessions for current user
+    """
+    # Total sessions created
+    total_sessions = db.query(func.count(models.ReviewSession.id)).filter(
+        models.ReviewSession.initiator_id == current_user.id
+    ).scalar()
+    
+    # Active sessions
+    active_sessions = db.query(func.count(models.ReviewSession.id)).filter(
+        models.ReviewSession.initiator_id == current_user.id,
+        models.ReviewSession.status == models.SessionStatus.ACTIVE
+    ).scalar()
+    
+    # Get all suggestions across ALL user sessions
+    user_session_ids = db.query(models.ReviewSession.id).filter(
+        models.ReviewSession.initiator_id == current_user.id
+    ).subquery()
+    
+    # Total suggestions
+    total_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id.in_(user_session_ids)
+    ).scalar()
+    
+    # Accepted suggestions
+    accepted_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id.in_(user_session_ids),
+        models.Suggestion.state == models.SuggestionState.accepted
+    ).scalar()
+    
+    # Rejected suggestions
+    rejected_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id.in_(user_session_ids),
+        models.Suggestion.state == models.SuggestionState.rejected
+    ).scalar()
+    
+    # Pending suggestions
+    pending_suggestions = db.query(func.count(models.Suggestion.id)).filter(
+        models.Suggestion.session_id.in_(user_session_ids),
+        models.Suggestion.state == models.SuggestionState.pending
+    ).scalar()
+    
+    # Total files reviewed
+    total_files = db.query(func.count(models.FileBlob.id)).filter(
+        models.FileBlob.session_id.in_(user_session_ids)
+    ).scalar()
+    
+    # Calculate acceptance rate
+    total_reviewed = accepted_suggestions + rejected_suggestions
+    acceptance_rate = round((accepted_suggestions / total_reviewed * 100), 2) if total_reviewed > 0 else 0
+    
+    # Get peer reviewers count (unique users who have reviewed)
+    peer_reviewer_count = db.query(func.count(func.distinct(models.PeerReviewer.user_id))).filter(
+        models.PeerReviewer.session_id.in_(user_session_ids),
+        models.PeerReviewer.status == "accepted"
+    ).scalar()
+    
+    # Get severity breakdown
+    severity_counts = {}
+    for severity in ['critical', 'major', 'minor', 'info']:
+        count = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id.in_(user_session_ids),
+            models.Suggestion.severity == severity
+        ).scalar()
+        severity_counts[severity] = count or 0
+    
+    return {
+        "overview": {
+            "total_sessions": total_sessions or 0,
+            "active_sessions": active_sessions or 0,
+            "completed_sessions": (total_sessions or 0) - (active_sessions or 0),
+            "total_files": total_files or 0,
+            "peer_reviewers": peer_reviewer_count or 0
+        },
+        "suggestions": {
+            "total": total_suggestions or 0,
+            "accepted": accepted_suggestions or 0,
+            "rejected": rejected_suggestions or 0,
+            "pending": pending_suggestions or 0,
+            "acceptance_rate": acceptance_rate
+        },
+        "severity_breakdown": severity_counts
+    }
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)

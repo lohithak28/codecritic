@@ -3,13 +3,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { LogOut, Plus, Clock, Check, X, Code, AlertCircle, UserPlus } from 'lucide-react';
+import { LogOut, Plus, Clock, Check, X, Code, AlertCircle, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PeerInviteDialog } from './Invitations';
 import { invitationAPI } from '../services/api';
-import ReviewMetrics from './ReviewMetrics';
+//import ReviewMetrics from './ReviewMetrics';
+import GlobalMetrics from '../components/GlobalMetrics';
+
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-// API Configuration
 const API_BASE_URL = `${API_URL}/api`;
 
 const getAuthToken = (): string | null => localStorage.getItem('token');
@@ -41,7 +42,6 @@ const authFetch = async (url: string, options: RequestInit = {}) => {
   return response.json();
 };
 
-// Types
 type ToastType = 'info' | 'success' | 'error';
 
 interface ToastProps {
@@ -512,6 +512,15 @@ const Dashboard: React.FC = () => {
                 </span>
               )}
             </button>
+
+            {/* NEW: Peer Review History Button */}
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/peer-reviews')}
+            >
+              <Users className="w-4 h-4" />
+              My Peer Reviews
+            </button>
   
             <PeerInviteDialog
               sessionId={activeSessionId}
@@ -602,15 +611,7 @@ const Dashboard: React.FC = () => {
               </div>
             )}
 
-            {activeTab === 'metrics' && (
-              activeSessionId ? (
-                <ReviewMetrics sessionId={activeSessionId} />
-              ) : (
-                <div className="flex items-center justify-center h-full py-12">
-                  <p className="text-gray-500">Select a session to view metrics</p>
-                </div>
-              )
-            )}
+            {activeTab === 'metrics' && <GlobalMetrics />}
           </div>
         </main>
       </div>
