@@ -52,7 +52,7 @@ Flask-SQLAlchemy==3.0.5
 Werkzeug==2.3.7
 Authlib==1.2.1
 PyJWT==2.8.0
-psycopg2-binary==2.9.7
+psycopg2
 python-jose
 passlib
 python-multipart
@@ -60,3 +60,6 @@ email-validator
 sendgrid==6.11.0
 redis
 celery
+bcrypt==4.0.1 
+GitPython
+pylint

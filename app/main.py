@@ -1439,53 +1439,93 @@ def get_peer_reviewers(
     }
 
 @app.post("/api/sessions/{session_id}/peers/invite")
-def invite_peer_reviewer(
+async def invite_peer_reviewer(
     session_id: int,
     payload: dict = Body(...),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
-    """Invite a peer reviewer by email"""
+    """
+    Invite a peer reviewer to a session
+    """
     email = payload.get("email")
+    continue_to_next = payload.get("continue_to_next", False)
     
     if not email:
         raise HTTPException(status_code=400, detail="Email is required")
     
-    user = crud.get_user_by_email(db, email)
+    # Get session and verify ownership
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
     
-    if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found. They need to sign up first."
-        )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
     
+    if session.initiator_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only session owner can invite reviewers")
+    
+    # Find user by email
+    invited_user = crud.get_user_by_email(db, email)
+    
+    if not invited_user:
+        raise HTTPException(status_code=404, detail="User not found with this email")
+    
+    if invited_user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot invite yourself")
+    
+    # Check if already invited
     existing = db.query(models.PeerReviewer).filter(
         models.PeerReviewer.session_id == session_id,
-        models.PeerReviewer.user_id == user.id
+        models.PeerReviewer.user_id == invited_user.id
     ).first()
     
     if existing:
-        return {
-            "message": "User already invited",
-            "peer_id": existing.id,
-            "status": existing.status
-        }
+        raise HTTPException(status_code=400, detail="User already invited to this session")
     
-    peer = models.PeerReviewer(
+    # Create peer reviewer invitation
+    peer_reviewer = models.PeerReviewer(
         session_id=session_id,
-        user_id=user.id,
-        status="pending"
+        user_id=invited_user.id,
+        status="pending",
+        continue_to_next=continue_to_next
     )
-    db.add(peer)
+    db.add(peer_reviewer)
     db.commit()
-    db.refresh(peer)
+    db.refresh(peer_reviewer)
+    
+    # Send notification via WebSocket
+    await manager.send_personal_message(
+        {
+            "type": "peer_review_invitation",
+            "session_id": session_id,
+            "inviter": current_user.username,
+            "message": f"{current_user.username} invited you to review session {session_id}"
+        },
+        invited_user.id
+    )
+    
+    # Try to send email (optional)
+    email_sent = False
+    try:
+        email_sent = send_peer_invitation_email(
+            email=invited_user.email,
+            inviter_name=current_user.full_name or current_user.username,
+            session_id=session_id
+        )
+    except Exception as e:
+        print(f"Failed to send email: {e}")
     
     return {
-        "message": f"Invited {email} as peer reviewer",
-        "peer_id": peer.id,
-        "email": email,
-        "status": peer.status
+        "message": "Peer reviewer invited successfully",
+        "peer_reviewer_id": peer_reviewer.id,
+        "email_sent": email_sent,
+        "invitation_count": db.query(models.PeerReviewer).filter(
+            models.PeerReviewer.session_id == session_id
+        ).count()
     }
+
+
 
 @app.delete("/api/sessions/{session_id}/peers/{peer_id}")
 def remove_peer_reviewer_endpoint(
@@ -1507,6 +1547,412 @@ def remove_peer_reviewer_endpoint(
     db.commit()
     
     return {"message": "Peer reviewer removed"}
+# Add these endpoints to your main.py file
+
+# ============= PEER REVIEWER ENDPOINTS =============
+
+
+
+@app.get("/api/peer-invitations")
+async def get_peer_invitations(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get all peer review invitations for current user
+    """
+    invitations = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "pending"
+    ).all()
+    
+    result = []
+    for inv in invitations:
+        session = inv.session
+        result.append({
+            "id": inv.id,
+            "session_id": session.id,
+            "session_name": session.session_name or f"Session {session.id}",
+            "inviter": {
+                "id": session.initiator.id,
+                "username": session.initiator.username,
+                "email": session.initiator.email
+            },
+            "invited_at": inv.added_at.isoformat(),
+            "status": inv.status
+        })
+    
+    return {
+        "invitations": result,
+        "count": len(result)
+    }
+
+
+@app.post("/api/peer-invitations/{invitation_id}/accept")
+async def accept_peer_invitation(
+    invitation_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Accept a peer review invitation
+    """
+    invitation = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.id == invitation_id,
+        models.PeerReviewer.user_id == current_user.id
+    ).first()
+    
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    
+    if invitation.status != "pending":
+        raise HTTPException(status_code=400, detail="Invitation already processed")
+    
+    invitation.status = "accepted"
+    db.commit()
+    
+    # Notify session owner
+    session = invitation.session
+    await manager.send_personal_message(
+        {
+            "type": "peer_invitation_accepted",
+            "session_id": session.id,
+            "reviewer": current_user.username,
+            "message": f"{current_user.username} accepted your review invitation"
+        },
+        session.initiator_id
+    )
+    
+    return {
+        "message": "Invitation accepted",
+        "session_id": session.id
+    }
+
+
+@app.post("/api/peer-invitations/{invitation_id}/reject")
+async def reject_peer_invitation(
+    invitation_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Reject a peer review invitation
+    """
+    invitation = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.id == invitation_id,
+        models.PeerReviewer.user_id == current_user.id
+    ).first()
+    
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    
+    if invitation.status != "pending":
+        raise HTTPException(status_code=400, detail="Invitation already processed")
+    
+    invitation.status = "rejected"
+    db.commit()
+    
+    # Notify session owner
+    session = invitation.session
+    await manager.send_personal_message(
+        {
+            "type": "peer_invitation_rejected",
+            "session_id": session.id,
+            "reviewer": current_user.username,
+            "message": f"{current_user.username} declined your review invitation"
+        },
+        session.initiator_id
+    )
+    
+    return {"message": "Invitation rejected"}
+
+
+@app.get("/api/sessions/{session_id}/suggestions-with-reviewers")
+async def get_suggestions_with_reviewers(
+    session_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get suggestions for session with reviewer information
+    """
+    # Verify access
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # Check if user has access
+    is_owner = session.initiator_id == current_user.id
+    is_peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if not is_owner and not is_peer:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Get suggestions with reviewer info
+    suggestions = db.query(models.Suggestion).filter(
+        models.Suggestion.session_id == session_id
+    ).all()
+    
+    result = []
+    for sug in suggestions:
+        sug_data = {
+            "id": sug.id,
+            "line_number": sug.line_number,
+            "message": sug.message,
+            "severity": sug.severity,
+            "state": sug.state.value,
+            "original_code": sug.original_code,
+            "suggested_code": sug.suggested_code,
+            "explanation": sug.explanation,
+            "created_at": sug.created_at.isoformat()
+        }
+        
+        # Add reviewer info if reviewed
+        if sug.user_id:
+            reviewer = db.query(models.User).filter(
+                models.User.id == sug.user_id
+            ).first()
+            if reviewer:
+                sug_data["reviewed_by"] = {
+                    "id": reviewer.id,
+                    "username": reviewer.username,
+                    "email": reviewer.email
+                }
+                sug_data["reviewed_at"] = sug.feedback_timestamp.isoformat() if sug.feedback_timestamp else None
+        
+        if sug.state == models.SuggestionState.rejected:
+            sug_data["rejection_reason"] = sug.rejection_reason.value if sug.rejection_reason else None
+            sug_data["rejection_comment"] = sug.rejection_comment
+        
+        result.append(sug_data)
+    
+    return {"suggestions": result}
+
+
+@app.get("/api/sessions/{session_id}/can-access")
+async def check_session_access(
+    session_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Check if user can access a session
+    """
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # Check if user is owner
+    if session.initiator_id == current_user.id:
+        return {
+            "can_access": True,
+            "role": "owner",
+            "session": {
+                "id": session.id,
+                "name": session.session_name,
+                "status": session.status.value
+            }
+        }
+    
+    # Check if user is accepted peer reviewer
+    peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if peer:
+        return {
+            "can_access": True,
+            "role": "peer_reviewer",
+            "session": {
+                "id": session.id,
+                "name": session.session_name,
+                "status": session.status.value
+            }
+        }
+    
+    # Check if pending
+    pending_peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "pending"
+    ).first()
+    
+    if pending_peer:
+        return {
+            "can_access": False,
+            "role": "pending_peer",
+            "message": "You must accept the invitation first"
+        }
+    
+    return {
+        "can_access": False,
+        "role": "unauthorized",
+        "message": "You don't have access to this session"
+    }
+
+
+@app.post("/api/suggestions/{suggestion_id}/peer-accept")
+async def peer_accept_suggestion(
+    suggestion_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Peer reviewer accepts a suggestion
+    """
+    suggestion = db.query(models.Suggestion).filter(
+        models.Suggestion.id == suggestion_id
+    ).first()
+    
+    if not suggestion:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    
+    # Verify peer reviewer access
+    peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == suggestion.session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if not peer:
+        raise HTTPException(status_code=403, detail="You are not an accepted peer reviewer")
+    
+    if suggestion.state != models.SuggestionState.pending:
+        raise HTTPException(status_code=400, detail="Suggestion already reviewed")
+    
+    suggestion.state = models.SuggestionState.accepted
+    suggestion.user_id = current_user.id  # Track who reviewed
+    suggestion.feedback_timestamp = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(suggestion)
+    
+    return {
+        "message": "Suggestion accepted",
+        "suggestion": {
+            "id": suggestion.id,
+            "state": suggestion.state.value,
+            "reviewed_by": {
+                "id": current_user.id,
+                "username": current_user.username
+            }
+        }
+    }
+
+
+@app.post("/api/suggestions/{suggestion_id}/peer-reject")
+async def peer_reject_suggestion(
+    suggestion_id: int,
+    payload: dict = Body(...),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Peer reviewer rejects a suggestion with reason
+    """
+    suggestion = db.query(models.Suggestion).filter(
+        models.Suggestion.id == suggestion_id
+    ).first()
+    
+    if not suggestion:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    
+    # Verify peer reviewer access
+    peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == suggestion.session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if not peer:
+        raise HTTPException(status_code=403, detail="You are not an accepted peer reviewer")
+    
+    if suggestion.state != models.SuggestionState.pending:
+        raise HTTPException(status_code=400, detail="Suggestion already reviewed")
+    
+    reason = payload.get("reason")
+    comment = payload.get("comment")
+    
+    if not reason:
+        raise HTTPException(status_code=400, detail="Rejection reason is required")
+    
+    suggestion.state = models.SuggestionState.rejected
+    suggestion.rejection_reason = models.RejectionReason(reason)
+    suggestion.rejection_comment = comment
+    suggestion.user_id = current_user.id  # Track who reviewed
+    suggestion.feedback_timestamp = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(suggestion)
+    
+    return {
+        "message": "Suggestion rejected",
+        "suggestion": {
+            "id": suggestion.id,
+            "state": suggestion.state.value,
+            "rejection_reason": suggestion.rejection_reason.value,
+            "reviewed_by": {
+                "id": current_user.id,
+                "username": current_user.username
+            }
+        }
+    }
+
+
+# Helper function for email (add to your email utilities)
+def send_peer_invitation_email(email: str, inviter_name: str, session_id: int) -> bool:
+    """Send peer invitation email using SendGrid"""
+    try:
+        review_link = f"{FRONTEND_URL}/invitations"
+        
+        message = Mail(
+            from_email=(os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'), 'CodeCritic'),
+            to_emails=email,
+            subject='CodeCritic - Peer Review Invitation',
+            html_content=f'''
+            <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #4f46e5;">Peer Review Invitation</h2>
+                    <p>Hi there,</p>
+                    <p><strong>{inviter_name}</strong> has invited you to review their code in Session #{session_id}.</p>
+                    <p style="margin: 30px 0;">
+                        <a href="{review_link}" 
+                           style="display: inline-block; padding: 12px 24px; background: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                           View Invitation
+                        </a>
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        You can accept or reject this invitation from your dashboard.
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                    <p style="color: #999; font-size: 12px;">
+                        CodeCritic - Code Review Platform
+                    </p>
+                </div>
+            </body>
+            </html>
+            '''
+        )
+        
+        sg = SendGridAPIClient(os.getenv('SENDGRID_API_KEY'))
+        response = sg.send(message)
+        
+        return response.status_code == 202
+            
+    except Exception as e:
+        print(f"❌ Error sending peer invitation email: {e}")
+        return False
 @app.get("/api/sessions/{session_id}/code")
 def get_session_code(
     session_id: int,
