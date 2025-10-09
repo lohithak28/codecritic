@@ -2791,5 +2791,40 @@ async def start_review_github(
     else:
         if temp_dir and temp_dir.exists():
             cleanup_service.schedule_cleanup(str(temp_dir))
+@app.get("/api/teams/my-memberships")
+def get_my_memberships(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Get all teams where current user is a member (not leader)"""
+    
+    # Get all team memberships for current user
+    memberships = db.query(models.TeamMember).filter(
+        models.TeamMember.user_id == current_user.id
+    ).all()
+    
+    membership_data = []
+    for member in memberships:
+        team = member.team
+        leader = team.leader
+        
+        # Skip if user is the leader (shown in "My Team" instead)
+        if leader.id == current_user.id:
+            continue
+        
+        membership_data.append({
+            "id": member.id,
+            "team_id": team.id,
+            "team_name": team.name,
+            "leader_name": leader.full_name or leader.username,
+            "leader_email": leader.email,
+            "status": member.status,
+            "joined_at": member.joined_at.isoformat()
+        })
+    
+    return {
+        "memberships": membership_data,
+        "count": len(membership_data)
+    }
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)

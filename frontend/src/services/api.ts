@@ -457,7 +457,19 @@ export const teamAPI = {
       method: 'DELETE'
     });
   },
-
+  async getMyMemberships() {
+    const response = await fetch(`${API_URL}/api/teams/my-memberships`, {
+      headers: {
+        'Authorization': `Bearer ${localStorage.getItem('token')}`
+      }
+    });
+    
+    if (!response.ok) {
+      throw new Error('Failed to fetch memberships');
+    }
+    
+    return response.json();
+  },
   getMemberMetrics: async (userId: number) => {
     return authFetch(`${API_BASE_URL}/teams/members/${userId}/metrics`);
   }
