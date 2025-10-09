@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { TrendingUp, FileCode, Users, CheckCircle, XCircle, Clock, AlertTriangle } from 'lucide-react';
+import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -70,6 +71,29 @@ const GlobalMetrics: React.FC = () => {
       </div>
     );
   }
+
+  // Prepare data for Suggestion Status Pie Chart
+  const suggestionStatusData = [
+    { name: 'Accepted', value: metrics.suggestions.accepted, color: '#10b981' },
+    { name: 'Rejected', value: metrics.suggestions.rejected, color: '#ef4444' },
+    { name: 'Pending', value: metrics.suggestions.pending, color: '#f59e0b' }
+  ].filter(item => item.value > 0);
+
+  // Prepare data for Severity Pie Chart
+  const severityPieData = [
+    { name: 'Critical', value: metrics.severity_breakdown.critical, color: '#dc2626' },
+    { name: 'Major', value: metrics.severity_breakdown.major, color: '#f97316' },
+    { name: 'Minor', value: metrics.severity_breakdown.minor, color: '#eab308' },
+    { name: 'Info', value: metrics.severity_breakdown.info, color: '#3b82f6' }
+  ].filter(item => item.value > 0);
+
+  // Prepare data for Severity Bar Chart
+  const severityBarData = [
+    { category: 'Critical', count: metrics.severity_breakdown.critical },
+    { category: 'Major', count: metrics.severity_breakdown.major },
+    { category: 'Minor', count: metrics.severity_breakdown.minor },
+    { category: 'Info', count: metrics.severity_breakdown.info }
+  ].filter(item => item.count > 0);
 
   return (
     <div className="space-y-6">
@@ -208,10 +232,81 @@ const GlobalMetrics: React.FC = () => {
         </div>
       </div>
 
-      {/* Severity Breakdown */}
+      {/* Charts Section - NEW */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Suggestion Status Pie Chart */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Suggestion Status Distribution</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {suggestionStatusData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={suggestionStatusData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                    outerRadius={100}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {suggestionStatusData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="text-gray-500 text-center py-12">No suggestion data available</p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Severity Distribution Pie Chart */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Severity Distribution</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {severityPieData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={severityPieData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, value, percent }) => `${name}: ${value} (${(percent * 100).toFixed(0)}%)`}
+                    outerRadius={100}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {severityPieData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="text-gray-500 text-center py-12">No severity data available</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Severity Breakdown - Bar Chart */}
       <div>
         <h2 className="text-2xl font-bold mb-4">Issues by Severity</h2>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        
+        {/* Cards Row */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
           <Card className="border-l-4 border-l-red-500">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Critical</CardTitle>
@@ -248,6 +343,29 @@ const GlobalMetrics: React.FC = () => {
             </CardContent>
           </Card>
         </div>
+
+        {/* Bar Chart */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Severity Breakdown (Detailed View)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {severityBarData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={severityBarData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="category" />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="count" fill="#3b82f6" />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="text-gray-500 text-center py-12">No severity data available</p>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
