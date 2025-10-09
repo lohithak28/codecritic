@@ -46,6 +46,7 @@ const App = () => (
             <Route path="/invitations" element={<TeamInvitations />} />
             <Route path="/reset-password" element={<ResetPassword />} /> 
             <Route path="/peer-reviews" element={<PeerReviewHistory />} />
+            <Route path="/peer-review/:sessionId" element={<CodeReview />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="/submit" element={<SubmitCode />} />
             <Route path="*" element={<NotFound />} />
