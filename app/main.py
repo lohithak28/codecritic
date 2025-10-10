@@ -2094,7 +2094,87 @@ def delete_session(
 # Add after the existing peer reviewer endpoints
 
 # ============= TEAM MANAGEMENT ENDPOINTS =============
-
+@app.get("/api/teams/members")
+async def get_team_members_with_rejection_breakdown(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get team members with detailed rejection breakdown for team leader
+    """
+    # Get team where current user is leader
+    team = crud.get_team_by_leader(db, current_user.id)
+    
+    if not team:
+        return {"team": None, "members": []}
+    
+    # Get all team members
+    members = crud.get_team_members(db, team.id)
+    
+    member_data = []
+    for member in members:
+        user = member.user
+        
+        # Get all sessions for this user
+        user_sessions = db.query(models.ReviewSession).filter(
+            models.ReviewSession.initiator_id == user.id
+        ).all()
+        
+        session_ids = [s.id for s in user_sessions]
+        
+        # Count accepted suggestions
+        accepted_count = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id.in_(session_ids),
+            models.Suggestion.state == models.SuggestionState.accepted
+        ).scalar() or 0
+        
+        # Count rejected suggestions
+        rejected_count = db.query(func.count(models.Suggestion.id)).filter(
+            models.Suggestion.session_id.in_(session_ids),
+            models.Suggestion.state == models.SuggestionState.rejected
+        ).scalar() or 0
+        
+        # ✅ NEW: Get rejection reason breakdown
+        rejection_stats = db.query(
+            models.Suggestion.rejection_reason,
+            func.count(models.Suggestion.id).label('count')
+        ).filter(
+            models.Suggestion.session_id.in_(session_ids),
+            models.Suggestion.state == models.SuggestionState.rejected,
+            models.Suggestion.rejection_reason.isnot(None)
+        ).group_by(models.Suggestion.rejection_reason).all()
+        
+        # Convert rejection stats to dictionary
+        rejection_breakdown = {}
+        for stat in rejection_stats:
+            # Convert enum to string value
+            reason_key = stat.rejection_reason.value if hasattr(stat.rejection_reason, 'value') else str(stat.rejection_reason)
+            rejection_breakdown[reason_key] = stat.count
+        
+        member_data.append({
+            "id": member.id,
+            "user_id": user.id,
+            "name": user.full_name or user.username,
+            "email": user.email,
+            "status": member.status,
+            "joined_at": member.joined_at.isoformat(),
+            "accepted": accepted_count,
+            "rejected": rejected_count,
+            "total_sessions": len(user_sessions),
+            "rejection_breakdown": rejection_breakdown  # ✅ THIS IS NEW
+        })
+    
+    return {
+        "team": {
+            "id": team.id,
+            "name": team.name,
+            "leader": {
+                "name": current_user.full_name or current_user.username,
+                "email": current_user.email
+            }
+        },
+        "members": member_data
+    }
 @app.post("/api/teams/invite")
 def invite_team_members(
     payload: dict = Body(...),
@@ -3301,7 +3381,7 @@ def get_global_metrics(
         models.PeerReviewer.status == "accepted"
     ).scalar()
     
-    # Get severity breakdown
+    # ✅ MAKE SURE YOU HAVE THIS SEVERITY BREAKDOWN SECTION
     severity_counts = {}
     for severity in ['critical', 'major', 'minor', 'info']:
         count = db.query(func.count(models.Suggestion.id)).filter(
@@ -3325,7 +3405,7 @@ def get_global_metrics(
             "pending": pending_suggestions or 0,
             "acceptance_rate": acceptance_rate
         },
-        "severity_breakdown": severity_counts
+        "severity_breakdown": severity_counts  # ✅ THIS MUST BE HERE
     }
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)

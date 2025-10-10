@@ -21,6 +21,9 @@ interface TeamMember {
   accepted: number;
   rejected: number;
   total_sessions: number;
+  rejection_breakdown?: {  // ADD THIS
+    [key: string]: number;
+  };
 }
 
 interface Team {
@@ -41,7 +44,27 @@ interface MembershipTeam {
   status: string;
   joined_at: string;
 }
+const REJECTION_REASONS: { [key: string]: string } = {
+  'incorrect_suggestion': 'Incorrect Suggestion',
+  'not_applicable': 'Not Applicable',
+  'prefer_current_code': 'Prefer Current Code',
+  'style_preference': 'Style Preference',
+  'performance_concern': 'Performance Concern',
+  'readability_issue': 'Readability Issue',
+  'context_missing': 'Missing Context',
+  'false_positive': 'False Positive',
+};
 
+const REJECTION_COLORS: { [key: string]: string } = {
+  'incorrect_suggestion': '#ef4444',
+  'not_applicable': '#f97316',
+  'prefer_current_code': '#f59e0b',
+  'style_preference': '#eab308',
+  'performance_concern': '#84cc16',
+  'readability_issue': '#22c55e',
+  'context_missing': '#10b981',
+  'false_positive': '#14b8a6',
+};
 const Teams: React.FC = () => {
   const [memberCount, setMemberCount] = useState('1');
   const [memberEmails, setMemberEmails] = useState(['']);
@@ -79,18 +102,19 @@ const Teams: React.FC = () => {
   };
 
   const loadMyTeam = async () => {
-    try {
-      const data = await teamAPI.getMyTeam();
-      setTeam(data.team);
-      setTeamMembers(data.members || []);
-      
-      if (!data.team && membershipTeams.length === 0) {
-        setShowAddMembers(true);
-      }
-    } catch (error: any) {
-      console.error('Failed to load my team:', error);
+  try {
+    // ✅ USE THE NEW ENDPOINT
+    const data = await teamAPI.getTeamMembersWithBreakdown();
+    setTeam(data.team);
+    setTeamMembers(data.members || []);
+    
+    if (!data.team && membershipTeams.length === 0) {
+      setShowAddMembers(true);
     }
-  };
+  } catch (error: any) {
+    console.error('Failed to load my team:', error);
+  }
+};
 
   const loadMembershipTeams = async () => {
     try {
@@ -201,7 +225,15 @@ const Teams: React.FC = () => {
       { name: 'Rejected', value: member.rejected, color: '#ef4444' }
     ];
   };
-
+  const getRejectionBreakdownData = (member: TeamMember) => {
+  if (!member.rejection_breakdown) return [];
+  
+  return Object.entries(member.rejection_breakdown).map(([reason, count]) => ({
+    name: REJECTION_REASONS[reason] || reason,
+    value: count,
+    color: REJECTION_COLORS[reason] || '#6b7280'
+  }));
+};
   const calculateSuccessRate = (member: TeamMember) => {
     const total = member.accepted + member.rejected;
     if (total === 0) return 0;
@@ -407,64 +439,109 @@ const Teams: React.FC = () => {
                         ) : (
                           <>
                             {showAnalytics === member.id && (
-                              <div className="space-y-4">
-                                <div className="grid grid-cols-2 gap-4">
-                                  <div className="h-32">
-                                    <h4 className="text-sm font-medium mb-2 text-center">Submissions</h4>
-                                    <ResponsiveContainer width="100%" height="100%">
-                                      <PieChart>
-                                        <Pie
-                                          data={getAnalyticsData(member)}
-                                          cx="50%"
-                                          cy="50%"
-                                          innerRadius={20}
-                                          outerRadius={40}
-                                          dataKey="value"
-                                        >
-                                          {getAnalyticsData(member).map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={entry.color} />
-                                          ))}
-                                        </Pie>
-                                        <Tooltip />
-                                      </PieChart>
-                                    </ResponsiveContainer>
-                                  </div>
-                                  <div className="h-32">
-                                    <h4 className="text-sm font-medium mb-2 text-center">Sessions</h4>
-                                    <ResponsiveContainer width="100%" height="100%">
-                                      <BarChart data={[{ sessions: member.total_sessions }]}>
-                                        <CartesianGrid strokeDasharray="3 3" />
-                                        <XAxis dataKey="name" hide />
-                                        <YAxis hide />
-                                        <Tooltip />
-                                        <Bar dataKey="sessions" fill="#3b82f6" />
-                                      </BarChart>
-                                    </ResponsiveContainer>
-                                  </div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-4 text-sm">
-                                  <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
-                                    <p className="font-semibold text-green-600">{member.accepted}</p>
-                                    <p className="text-xs text-muted-foreground">Accepted</p>
-                                  </div>
-                                  <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
-                                    <p className="font-semibold text-red-600">{member.rejected}</p>
-                                    <p className="text-xs text-muted-foreground">Rejected</p>
-                                  </div>
-                                </div>
-                                <div className="text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
-                                  <p className="font-semibold text-blue-600">{member.total_sessions}</p>
-                                  <p className="text-xs text-muted-foreground">Total Sessions</p>
-                                </div>
-                                <div className="text-center">
-                                  <p className="text-xs text-muted-foreground">
-                                    Success Rate: <span className="font-medium text-foreground">
-                                      {calculateSuccessRate(member)}%
-                                    </span>
-                                  </p>
-                                </div>
-                              </div>
-                            )}
+  <div className="space-y-4">
+    <div className="grid grid-cols-2 gap-4">
+      {/* Accepted vs Rejected Pie Chart */}
+      <div className="h-32">
+        <h4 className="text-sm font-medium mb-2 text-center">Status</h4>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={getAnalyticsData(member)}
+              cx="50%"
+              cy="50%"
+              innerRadius={20}
+              outerRadius={40}
+              dataKey="value"
+            >
+              {getAnalyticsData(member).map((entry, index) => (
+                <Cell key={`cell-${index}`} fill={entry.color} />
+              ))}
+            </Pie>
+            <Tooltip />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Rejection Reasons Pie Chart */}
+      <div className="h-32">
+        <h4 className="text-sm font-medium mb-2 text-center">Rejection Reasons</h4>
+        <ResponsiveContainer width="100%" height="100%">
+          {getRejectionBreakdownData(member).length > 0 ? (
+            <PieChart>
+              <Pie
+                data={getRejectionBreakdownData(member)}
+                cx="50%"
+                cy="50%"
+                innerRadius={20}
+                outerRadius={40}
+                dataKey="value"
+              >
+                {getRejectionBreakdownData(member).map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={entry.color} />
+                ))}
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          ) : (
+            <div className="flex items-center justify-center h-full text-xs text-muted-foreground">
+              No rejections
+            </div>
+          )}
+        </ResponsiveContainer>
+      </div>
+    </div>
+
+    {/* Rejection Reasons Bar Chart */}
+    {getRejectionBreakdownData(member).length > 0 && (
+      <div className="h-48">
+        <h4 className="text-sm font-medium mb-2 text-center">Rejection Breakdown</h4>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={getRejectionBreakdownData(member)}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis 
+              dataKey="name" 
+              tick={{ fontSize: 8 }} 
+              angle={-45}
+              textAnchor="end"
+              height={60}
+            />
+            <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
+            <Tooltip />
+            <Bar dataKey="value">
+              {getRejectionBreakdownData(member).map((entry, index) => (
+                <Cell key={`cell-${index}`} fill={entry.color} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    )}
+
+    {/* Stats Cards */}
+    <div className="grid grid-cols-2 gap-4 text-sm">
+      <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
+        <p className="font-semibold text-green-600">{member.accepted}</p>
+        <p className="text-xs text-muted-foreground">Accepted</p>
+      </div>
+      <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
+        <p className="font-semibold text-red-600">{member.rejected}</p>
+        <p className="text-xs text-muted-foreground">Rejected</p>
+      </div>
+    </div>
+    <div className="text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
+      <p className="font-semibold text-blue-600">{member.total_sessions}</p>
+      <p className="text-xs text-muted-foreground">Total Sessions</p>
+    </div>
+    <div className="text-center">
+      <p className="text-xs text-muted-foreground">
+        Success Rate: <span className="font-medium text-foreground">
+          {calculateSuccessRate(member)}%
+        </span>
+      </p>
+    </div>
+  </div>
+)}
                             
                             {!showAnalytics || showAnalytics !== member.id ? (
                               <div className="grid grid-cols-3 gap-2 text-center text-sm">

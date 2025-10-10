@@ -448,7 +448,9 @@ export const teamAPI = {
   getInvitations: async () => {
     return authFetch(`${API_BASE_URL}/teams/invitations`);
   },
-
+  getTeamMembersWithBreakdown: async () => {
+    return authFetch(`${API_BASE_URL}/teams/members`);
+  },
   acceptInvitation: async (invitationId: number) => {
     return authFetch(`${API_BASE_URL}/teams/invitations/${invitationId}/accept`, {
       method: 'POST'

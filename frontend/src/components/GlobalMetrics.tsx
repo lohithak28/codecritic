@@ -87,33 +87,33 @@ const GlobalMetrics: React.FC = () => {
     { name: 'Info', value: metrics.severity_breakdown.info, color: '#3b82f6' }
   ].filter(item => item.value > 0);
 
-  // Prepare data for Severity Bar Chart
+  // Prepare data for Severity Bar Chart with individual colors
   const severityBarData = [
-    { category: 'Critical', count: metrics.severity_breakdown.critical },
-    { category: 'Major', count: metrics.severity_breakdown.major },
-    { category: 'Minor', count: metrics.severity_breakdown.minor },
-    { category: 'Info', count: metrics.severity_breakdown.info }
+    { category: 'Critical', count: metrics.severity_breakdown.critical, fill: '#dc2626' },
+    { category: 'Major', count: metrics.severity_breakdown.major, fill: '#f97316' },
+    { category: 'Minor', count: metrics.severity_breakdown.minor, fill: '#eab308' },
+    { category: 'Info', count: metrics.severity_breakdown.info, fill: '#3b82f6' }
   ].filter(item => item.count > 0);
 
   return (
     <div className="space-y-6">
       {/* Overview Section */}
       <div>
-        <h2 className="text-2xl font-bold mb-4">Overall Performance</h2>
+        <h2 className="text-2xl font-bold mb-4 text-gray-800">Overall Performance</h2>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Total Sessions</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
-                <p className="text-3xl font-bold">{metrics.overview.total_sessions}</p>
+                <p className="text-3xl font-bold text-gray-800">{metrics.overview.total_sessions}</p>
                 <FileCode className="w-8 h-8 text-blue-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Active Sessions</CardTitle>
             </CardHeader>
@@ -125,31 +125,31 @@ const GlobalMetrics: React.FC = () => {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Total Files</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
-                <p className="text-3xl font-bold">{metrics.overview.total_files}</p>
+                <p className="text-3xl font-bold text-purple-600">{metrics.overview.total_files}</p>
                 <FileCode className="w-8 h-8 text-purple-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Peer Reviewers</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
-                <p className="text-3xl font-bold">{metrics.overview.peer_reviewers}</p>
+                <p className="text-3xl font-bold text-orange-600">{metrics.overview.peer_reviewers}</p>
                 <Users className="w-8 h-8 text-orange-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Acceptance Rate</CardTitle>
             </CardHeader>
@@ -165,21 +165,21 @@ const GlobalMetrics: React.FC = () => {
 
       {/* Suggestions Breakdown */}
       <div>
-        <h2 className="text-2xl font-bold mb-4">Suggestions Overview</h2>
+        <h2 className="text-2xl font-bold mb-4 text-gray-800">Suggestions Overview</h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Total Suggestions</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
-                <p className="text-3xl font-bold">{metrics.suggestions.total}</p>
+                <p className="text-3xl font-bold text-gray-800">{metrics.suggestions.total}</p>
                 <AlertTriangle className="w-8 h-8 text-gray-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow border-l-4 border-l-green-500">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Accepted</CardTitle>
             </CardHeader>
@@ -196,7 +196,7 @@ const GlobalMetrics: React.FC = () => {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow border-l-4 border-l-red-500">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Rejected</CardTitle>
             </CardHeader>
@@ -213,7 +213,7 @@ const GlobalMetrics: React.FC = () => {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="hover:shadow-lg transition-shadow border-l-4 border-l-yellow-500">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Pending</CardTitle>
             </CardHeader>
@@ -232,12 +232,12 @@ const GlobalMetrics: React.FC = () => {
         </div>
       </div>
 
-      {/* Charts Section - NEW */}
+      {/* Charts Section */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Suggestion Status Pie Chart */}
-        <Card>
+        <Card className="hover:shadow-lg transition-shadow">
           <CardHeader>
-            <CardTitle>Suggestion Status Distribution</CardTitle>
+            <CardTitle className="text-lg font-semibold text-gray-800">Suggestion Status Distribution</CardTitle>
           </CardHeader>
           <CardContent>
             {suggestionStatusData.length > 0 ? (
@@ -257,7 +257,7 @@ const GlobalMetrics: React.FC = () => {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip />
+                  <Tooltip formatter={(value) => `${value} suggestions`} />
                   <Legend />
                 </PieChart>
               </ResponsiveContainer>
@@ -268,9 +268,9 @@ const GlobalMetrics: React.FC = () => {
         </Card>
 
         {/* Severity Distribution Pie Chart */}
-        <Card>
+        <Card className="hover:shadow-lg transition-shadow">
           <CardHeader>
-            <CardTitle>Severity Distribution</CardTitle>
+            <CardTitle className="text-lg font-semibold text-gray-800">Severity Distribution</CardTitle>
           </CardHeader>
           <CardContent>
             {severityPieData.length > 0 ? (
@@ -290,7 +290,7 @@ const GlobalMetrics: React.FC = () => {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip />
+                  <Tooltip formatter={(value) => `${value} issues`} />
                   <Legend />
                 </PieChart>
               </ResponsiveContainer>
@@ -301,64 +301,84 @@ const GlobalMetrics: React.FC = () => {
         </Card>
       </div>
 
-      {/* Severity Breakdown - Bar Chart */}
+      {/* Severity Breakdown */}
       <div>
-        <h2 className="text-2xl font-bold mb-4">Issues by Severity</h2>
+        <h2 className="text-2xl font-bold mb-4 text-gray-800">Issues by Severity</h2>
         
-        {/* Cards Row */}
+        {/* Severity Cards Row */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          <Card className="border-l-4 border-l-red-500">
+          <Card className="border-l-4 border-l-red-600 hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Critical</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold text-red-600">{metrics.severity_breakdown.critical}</p>
+              <p className="text-xs text-gray-500 mt-1">Highest Priority</p>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-orange-500">
+          <Card className="border-l-4 border-l-orange-500 hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Major</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold text-orange-600">{metrics.severity_breakdown.major}</p>
+              <p className="text-xs text-gray-500 mt-1">High Priority</p>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-yellow-500">
+          <Card className="border-l-4 border-l-yellow-500 hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Minor</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold text-yellow-600">{metrics.severity_breakdown.minor}</p>
+              <p className="text-xs text-gray-500 mt-1">Medium Priority</p>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-blue-500">
+          <Card className="border-l-4 border-l-blue-500 hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-gray-600">Info</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold text-blue-600">{metrics.severity_breakdown.info}</p>
+              <p className="text-xs text-gray-500 mt-1">Informational</p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Bar Chart */}
-        <Card>
+        {/* Severity Bar Chart with Individual Colors */}
+        <Card className="hover:shadow-lg transition-shadow">
           <CardHeader>
-            <CardTitle>Severity Breakdown (Detailed View)</CardTitle>
+            <CardTitle className="text-lg font-semibold text-gray-800">Severity Breakdown (Detailed View)</CardTitle>
           </CardHeader>
           <CardContent>
             {severityBarData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={300}>
+              <ResponsiveContainer width="100%" height={350}>
                 <BarChart data={severityBarData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="category" />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis 
+                    dataKey="category" 
+                    tick={{ fill: '#6b7280', fontSize: 12 }}
+                    axisLine={{ stroke: '#9ca3af' }}
+                  />
+                  <YAxis 
+                    allowDecimals={false} 
+                    tick={{ fill: '#6b7280', fontSize: 12 }}
+                    axisLine={{ stroke: '#9ca3af' }}
+                    label={{ value: 'Number of Issues', angle: -90, position: 'insideLeft', style: { fill: '#6b7280' } }}
+                  />
+                  <Tooltip 
+                    contentStyle={{ backgroundColor: '#fff', border: '1px solid #e5e7eb', borderRadius: '8px' }}
+                    formatter={(value) => [`${value} issues`, 'Count']}
+                  />
                   <Legend />
-                  <Bar dataKey="count" fill="#3b82f6" />
+                  <Bar dataKey="count" radius={[8, 8, 0, 0]}>
+                    {severityBarData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.fill} />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             ) : (
