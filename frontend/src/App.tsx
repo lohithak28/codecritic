@@ -19,6 +19,7 @@ import { AuthProvider } from "./pages/AuthContext.jsx";
 import ReviewsHistory from "./pages/ReviewsHistory";
 import TeamInvitations from "./pages/TeamInvitations";
 import PeerReviewHistory from './pages/PeerReviewHistory';
+import PeerReviewSession from './pages/PeerReviewSession';
 
 const queryClient = new QueryClient();
 
@@ -47,6 +48,7 @@ const App = () => (
             <Route path="/reset-password" element={<ResetPassword />} /> 
             <Route path="/peer-reviews" element={<PeerReviewHistory />} />
             <Route path="/peer-review/:sessionId" element={<CodeReview />} />
+            <Route path="/peer-review/:sessionId" element={<PeerReviewSession />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="/submit" element={<SubmitCode />} />
             <Route path="*" element={<NotFound />} />
