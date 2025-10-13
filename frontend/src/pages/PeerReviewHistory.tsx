@@ -153,7 +153,7 @@ const PeerReviewHistory: React.FC = () => {
   };
 
   const handleViewReview = (sessionId: number) => {
-  navigate(`/peer-review/${sessionId}`);
+  navigate(`/peer-review-session/${sessionId}`);  // ✅ Goes to peer reviewer page
 };
 
   const ReviewCard: React.FC<{ review: PeerReview; showLeaveButton: boolean }> = ({ 
