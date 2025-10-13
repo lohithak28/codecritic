@@ -489,7 +489,7 @@ def apply_suggestion_action(
             suggestion.rejection_comment = comment
     
     suggestion.user_id = user_id
-    suggestion.feedback_timestamp = datetime.utcnow()
+    suggestion.feedback_timestamp = datetime.now(timezone.utc)
     
     db.commit()
     db.refresh(suggestion)
@@ -535,7 +535,7 @@ def create_user_with_verification(
         full_name=full_name,
         is_verified=False,
         verification_code=verification_code,
-        verification_code_created_at=datetime.utcnow()
+        verification_code_created_at=datetime.now(timezone.utc)
     )
     db.add(user)
     db.commit()
@@ -555,7 +555,7 @@ def verify_user_email_by_code(db: Session, email: str, code: str):
     
     if user.verification_code_created_at:
         expiry_time = user.verification_code_created_at + timedelta(minutes=10)
-        if datetime.utcnow() > expiry_time:
+        if datetime.now(timezone.utc) > expiry_time: 
             return None
     
     # Mark as verified
@@ -572,7 +572,7 @@ def update_verification_code(db: Session, user_id: int, code: str):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if user:
         user.verification_code = code
-        user.verification_code_created_at = datetime.utcnow()
+        user.verification_code_created_at=datetime.now(timezone.utc)
         db.commit()
 
 def authenticate_user_by_email(db: Session, email: str, password: str):
