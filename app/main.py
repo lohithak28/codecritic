@@ -3574,12 +3574,11 @@ async def get_rejected_by_error_type(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """
-    Get count of rejected suggestions grouped by error_code.
-    Shows which error types users reject most.
-    """
     from datetime import datetime, timedelta
     from sqlalchemy import func
+    
+    # ✅ FIX: Extract user_id properly
+    user_id = current_user.id if hasattr(current_user, 'id') else current_user.get('id')
     
     cutoff_date = datetime.utcnow() - timedelta(days=days)
     
@@ -3588,7 +3587,7 @@ async def get_rejected_by_error_type(
         models.Suggestion.error_code,
         func.count(models.Suggestion.id).label('rejection_count')
     ).filter(
-        models.Suggestion.user_id == current_user['id'],
+        models.Suggestion.user_id == user_id,  # ✅ FIXED!
         models.Suggestion.state == 'rejected',
         models.Suggestion.error_code.isnot(None),
         models.Suggestion.created_at >= cutoff_date
@@ -3610,6 +3609,7 @@ async def get_rejected_by_error_type(
         "rejection_counts": rejection_data,
         "total_rejections": sum(r['count'] for r in rejection_data)
     }
+
 
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)
