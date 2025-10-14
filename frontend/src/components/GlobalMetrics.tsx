@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { TrendingUp, FileCode, Users, CheckCircle, XCircle, Clock, AlertTriangle, AlertCircle } from 'lucide-react';
+import { TrendingUp, FileCode, Users, CheckCircle, XCircle, Clock, AlertTriangle } from 'lucide-react';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -28,25 +28,20 @@ interface GlobalMetrics {
   };
 }
 
-// ✅ FEATURE 2: Error Metrics Interface
 interface ErrorMetric {
-  error_type?: string;
   error_code?: string;
   count: number;
 }
 
 const GlobalMetrics: React.FC = () => {
   const [metrics, setMetrics] = useState<GlobalMetrics | null>(null);
-  const [errorMetrics, setErrorMetrics] = useState<ErrorMetric[]>([]);
-  const [rejectionMetrics, setRejectionMetrics] = useState<ErrorMetric[]>([]);  // ✅ NEW
+  const [rejectionMetrics, setRejectionMetrics] = useState<ErrorMetric[]>([]);
   const [loading, setLoading] = useState(true);
-  const [errorLoading, setErrorLoading] = useState(true);
-  const [rejectionLoading, setRejectionLoading] = useState(true);  // ✅ NEW
+  const [rejectionLoading, setRejectionLoading] = useState(true);
 
   useEffect(() => {
     loadMetrics();
-    loadErrorMetrics();
-    loadRejectionMetrics();  // ✅ NEW
+    loadRejectionMetrics();
   }, []);
 
   const loadMetrics = async () => {
@@ -69,32 +64,6 @@ const GlobalMetrics: React.FC = () => {
     }
   };
 
-  // ============================================================================
-  // ✅ FEATURE 2: LOAD ERROR METRICS (API Errors)
-  // ============================================================================
-  const loadErrorMetrics = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${API_URL}/api/metrics/errors?days=30`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      if (!response.ok) throw new Error('Failed to load error metrics');
-
-      const data = await response.json();
-      setErrorMetrics(data.error_counts || []);
-    } catch (error) {
-      console.error('Error loading error metrics:', error);
-    } finally {
-      setErrorLoading(false);
-    }
-  };
-
-  // ============================================================================
-  // ✅ NEW: LOAD REJECTION METRICS (Rejected Suggestions by Error Type)
-  // ============================================================================
   const loadRejectionMetrics = async () => {
     try {
       const token = localStorage.getItem('token');
@@ -115,27 +84,8 @@ const GlobalMetrics: React.FC = () => {
     }
   };
 
-  // ============================================================================
-  // ✅ ERROR TYPE FORMATTING & COLORS
-  // ============================================================================
   const getErrorColor = (errorType: string): string => {
     const colors: Record<string, string> = {
-      // API Errors
-      'RESOURCE_EXHAUSTED': '#dc2626',
-      'TIMEOUT': '#f97316',
-      'DEADLINE_EXCEEDED': '#f97316',
-      'SERVICE_UNAVAILABLE': '#f59e0b',
-      'UNAVAILABLE': '#f59e0b',
-      'INVALID_ARGUMENT': '#eab308',
-      'PERMISSION_DENIED': '#b91c1c',
-      'NETWORK_ERROR': '#6b7280',
-      'JSON_PARSE_ERROR': '#8b5cf6',
-      'INTERNAL_ERROR': '#ef4444',
-      'SAFETY_BLOCK': '#ec4899',
-      'RECITATION_BLOCK': '#a855f7',
-      'UNKNOWN_ERROR': '#64748b',
-      
-      // Suggestion Error Types
       'SYNTAX_ERROR': '#dc2626',
       'NULL_POINTER': '#f97316',
       'MEMORY_LEAK': '#b91c1c',
@@ -157,22 +107,13 @@ const GlobalMetrics: React.FC = () => {
       .replace(/\b\w/g, l => l.toUpperCase());
   };
 
-  // Prepare error bar chart data (API errors)
-  const errorBarData = errorMetrics.map(err => ({
-    error_type: formatErrorType(err.error_type || ''),
-    count: err.count,
-    fill: getErrorColor(err.error_type || '')
-  }));
-
-  // ✅ NEW: Prepare rejection bar chart data (Rejected suggestions)
   const rejectionBarData = rejectionMetrics.map(err => ({
     error_type: formatErrorType(err.error_code || ''),
     count: err.count,
     fill: getErrorColor(err.error_code || '')
   }));
 
-  const totalErrors = errorMetrics.reduce((sum, e) => sum + e.count, 0);
-  const totalRejections = rejectionMetrics.reduce((sum, e) => sum + e.count, 0);  // ✅ NEW
+  const totalRejections = rejectionMetrics.reduce((sum, e) => sum + e.count, 0);
 
   if (loading) {
     return (
@@ -190,14 +131,12 @@ const GlobalMetrics: React.FC = () => {
     );
   }
 
-  // Prepare data for Suggestion Status Pie Chart
   const suggestionStatusData = [
     { name: 'Accepted', value: metrics.suggestions.accepted, color: '#10b981' },
     { name: 'Rejected', value: metrics.suggestions.rejected, color: '#ef4444' },
     { name: 'Pending', value: metrics.suggestions.pending, color: '#f59e0b' }
   ].filter(item => item.value > 0);
 
-  // Prepare data for Severity Pie Chart
   const severityPieData = [
     { name: 'Critical', value: metrics.severity_breakdown.critical, color: '#dc2626' },
     { name: 'Major', value: metrics.severity_breakdown.major, color: '#f97316' },
@@ -205,7 +144,6 @@ const GlobalMetrics: React.FC = () => {
     { name: 'Info', value: metrics.severity_breakdown.info, color: '#3b82f6' }
   ].filter(item => item.value > 0);
 
-  // Prepare data for Severity Bar Chart
   const severityBarData = [
     { category: 'Critical', count: metrics.severity_breakdown.critical, fill: '#dc2626' },
     { category: 'Major', count: metrics.severity_breakdown.major, fill: '#f97316' },
@@ -282,110 +220,7 @@ const GlobalMetrics: React.FC = () => {
       </div>
 
       {/* ============================================================================ */}
-      {/* ✅ FEATURE 2: API ERROR ANALYSIS */}
-      {/* ============================================================================ */}
-      <div>
-        <h2 className="text-2xl font-bold mb-4 text-gray-800">API Error Analysis</h2>
-        <Card className="hover:shadow-lg transition-shadow">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg font-semibold text-gray-800">
-              Gemini API Errors (Last 30 Days)
-            </CardTitle>
-            <div className="flex items-center gap-2 text-sm text-gray-600">
-              <AlertCircle className="w-4 h-4" />
-              <span>Total Errors: {totalErrors}</span>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {errorLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
-              </div>
-            ) : errorBarData.length > 0 ? (
-              <>
-                <ResponsiveContainer width="100%" height={350}>
-                  <BarChart data={errorBarData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                    <XAxis 
-                      dataKey="error_type" 
-                      angle={-45}
-                      textAnchor="end"
-                      height={120}
-                      tick={{ fill: '#6b7280', fontSize: 11 }}
-                      axisLine={{ stroke: '#9ca3af' }}
-                    />
-                    <YAxis 
-                      allowDecimals={false} 
-                      tick={{ fill: '#6b7280', fontSize: 12 }}
-                      axisLine={{ stroke: '#9ca3af' }}
-                      label={{ 
-                        value: 'Error Count', 
-                        angle: -90, 
-                        position: 'insideLeft', 
-                        style: { fill: '#6b7280' } 
-                      }}
-                    />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#fff', 
-                        border: '1px solid #e5e7eb', 
-                        borderRadius: '8px' 
-                      }}
-                      formatter={(value) => [`${value} occurrences`, 'Count']}
-                    />
-                    <Bar dataKey="count" radius={[8, 8, 0, 0]}>
-                      {errorBarData.map((entry, index) => (
-                        <Cell key={`error-cell-${index}`} fill={entry.fill} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-                
-                <div className="mt-4 p-4 bg-gray-50 rounded-lg">
-                  <p className="text-sm font-semibold text-gray-700 mb-2">Common Error Types:</p>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs text-gray-600">
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-red-600"></div>
-                      <span>Resource Exhausted = Rate Limit</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-orange-500"></div>
-                      <span>Timeout = Request Too Long</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-amber-500"></div>
-                      <span>Unavailable = Service Down</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
-                      <span>Invalid Argument = Bad Input</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-gray-600"></div>
-                      <span>Network Error = Connection Issue</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full bg-purple-600"></div>
-                      <span>JSON Parse = Response Format Error</span>
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="text-center py-12">
-                <div className="inline-flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
-                  <CheckCircle className="w-8 h-8 text-green-600" />
-                </div>
-                <p className="text-gray-600 font-medium">No API errors recorded! 🎉</p>
-                <p className="text-sm text-gray-500 mt-2">All code reviews completed successfully</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ============================================================================ */}
-      {/* ✅ NEW: REJECTED SUGGESTIONS BY ERROR TYPE */}
+      {/* ✅ REJECTED SUGGESTIONS BY ERROR TYPE */}
       {/* ============================================================================ */}
       <div>
         <h2 className="text-2xl font-bold mb-4 text-gray-800">Rejected Suggestions by Error Type</h2>

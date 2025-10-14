@@ -63,6 +63,7 @@ interface Suggestion {
   state: string;
   message: string;
   severity?: string;
+  error_code?: string;  // ✅ ADD THIS!
   original_code?: string;
   suggested_code?: string;
   explanation?: string;
@@ -74,6 +75,7 @@ interface Suggestion {
   };
   reviewed_at?: string;
 }
+
 
 interface CurrentUser {
   id: number;
@@ -301,16 +303,20 @@ const SuggestionCard: React.FC<{
   </Badge>
 )}
 
-{/* Show severity badge with error_code if available */}
+{/* ✅ SMART BADGE: Show error_code for errors, severity for others */}
 {suggestion.severity && (
   <Badge
     variant={
       suggestion.severity === 'error' ? 'destructive' :
       suggestion.severity === 'warning' ? 'default' : 'secondary'
     }
-    className="text-xs"
+    className="text-xs font-mono"
   >
-    {suggestion.severity}
+    {/* ✅ If error, show error_code; otherwise show severity */}
+    {suggestion.severity === 'error' && suggestion.error_code
+      ? suggestion.error_code
+      : suggestion.severity.toUpperCase()
+    }
   </Badge>
 )}
 
@@ -323,6 +329,7 @@ const SuggestionCard: React.FC<{
 >
   {suggestion.state}
 </Badge>
+
 
               
               {suggestion.reviewed_by && (
