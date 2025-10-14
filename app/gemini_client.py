@@ -347,6 +347,8 @@ For EACH CRITICAL issue found, provide:
    - "error" for bugs that will cause crashes or data corruption
    - "warning" for performance issues or security vulnerabilities
    - "info" ONLY for readability issues that significantly impact maintainability
+6. **error_code**: Specific error type (e.g., SYNTAX_ERROR, NULL_POINTER, UNUSED_VARIABLE, MEMORY_LEAK, SECURITY_ISSUE)
+
 
 CRITICAL:
 - Keep suggested_code under 15 lines
@@ -373,19 +375,21 @@ Return ONLY a valid JSON array (or empty [] if no issues):
             generation_config=genai.GenerationConfig(
                 response_mime_type="application/json",
                 response_schema={
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "line_number": {"type": "integer"},
-                            "severity": {"type": "string", "enum": ["error", "warning", "info"]},
-                            "message": {"type": "string"},
-                            "explanation": {"type": "string"},
-                            "suggested_code": {"type": "string"}
-                        },
-                        "required": ["line_number", "severity", "message", "explanation", "suggested_code"]
-                    }
-                },
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "line_number": {"type": "integer"},
+            "severity": {"type": "string", "enum": ["error", "warning", "info"]},
+            "message": {"type": "string"},
+            "explanation": {"type": "string"},
+            "suggested_code": {"type": "string"},
+            "error_code": {"type": "string"}  # ✅ ADD THIS LINE!
+        },
+        "required": ["line_number", "severity", "message", "explanation", "suggested_code", "error_code"]  # ✅ ADD error_code HERE!
+    }
+},
+
                 temperature=0.2,
                 max_output_tokens=3072
             )

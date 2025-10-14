@@ -296,18 +296,34 @@ const SuggestionCard: React.FC<{
                 ID: {String(suggestion.id).slice(0, 8)}
               </span>
               {suggestion.line_number && (
-                <Badge variant="outline" className="text-xs">
-                  Line {suggestion.line_number}
-                </Badge>
-              )}
-              <Badge
-                variant={
-                  suggestion.state === 'accepted' ? 'default' :
-                  suggestion.state === 'rejected' ? 'destructive' : 'secondary'
-                }
-              >
-                {suggestion.state}
-              </Badge>
+  <Badge variant="outline" className="text-xs">
+    Line {suggestion.line_number}
+  </Badge>
+)}
+
+{/* Show severity badge with error_code if available */}
+{suggestion.severity && (
+  <Badge
+    variant={
+      suggestion.severity === 'error' ? 'destructive' :
+      suggestion.severity === 'warning' ? 'default' : 'secondary'
+    }
+    className="text-xs"
+  >
+    {suggestion.severity}
+  </Badge>
+)}
+
+{/* Show state badge */}
+<Badge
+  variant={
+    suggestion.state === 'accepted' ? 'default' :
+    suggestion.state === 'rejected' ? 'destructive' : 'secondary'
+  }
+>
+  {suggestion.state}
+</Badge>
+
               
               {suggestion.reviewed_by && (
                 <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">

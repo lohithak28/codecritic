@@ -3568,6 +3568,48 @@ async def get_error_metrics_endpoint(
         "total_errors": total_errors,
         "period_days": days
     }
+@app.get("/api/metrics/rejected-by-error-type")
+async def get_rejected_by_error_type(
+    days: int = 30,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get count of rejected suggestions grouped by error_code.
+    Shows which error types users reject most.
+    """
+    from datetime import datetime, timedelta
+    from sqlalchemy import func
+    
+    cutoff_date = datetime.utcnow() - timedelta(days=days)
+    
+    # Query rejected suggestions grouped by error_code
+    results = db.query(
+        models.Suggestion.error_code,
+        func.count(models.Suggestion.id).label('rejection_count')
+    ).filter(
+        models.Suggestion.user_id == current_user['id'],
+        models.Suggestion.state == 'rejected',
+        models.Suggestion.error_code.isnot(None),
+        models.Suggestion.created_at >= cutoff_date
+    ).group_by(
+        models.Suggestion.error_code
+    ).order_by(
+        func.count(models.Suggestion.id).desc()
+    ).all()
+    
+    rejection_data = [
+        {
+            "error_code": row.error_code,
+            "count": row.rejection_count
+        }
+        for row in results
+    ]
+    
+    return {
+        "rejection_counts": rejection_data,
+        "total_rejections": sum(r['count'] for r in rejection_data)
+    }
 
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)

@@ -30,19 +30,23 @@ interface GlobalMetrics {
 
 // ✅ FEATURE 2: Error Metrics Interface
 interface ErrorMetric {
-  error_type: string;
+  error_type?: string;
+  error_code?: string;
   count: number;
 }
 
 const GlobalMetrics: React.FC = () => {
   const [metrics, setMetrics] = useState<GlobalMetrics | null>(null);
-  const [errorMetrics, setErrorMetrics] = useState<ErrorMetric[]>([]);  // ✅ NEW
+  const [errorMetrics, setErrorMetrics] = useState<ErrorMetric[]>([]);
+  const [rejectionMetrics, setRejectionMetrics] = useState<ErrorMetric[]>([]);  // ✅ NEW
   const [loading, setLoading] = useState(true);
-  const [errorLoading, setErrorLoading] = useState(true);  // ✅ NEW
+  const [errorLoading, setErrorLoading] = useState(true);
+  const [rejectionLoading, setRejectionLoading] = useState(true);  // ✅ NEW
 
   useEffect(() => {
     loadMetrics();
-    loadErrorMetrics();  // ✅ NEW
+    loadErrorMetrics();
+    loadRejectionMetrics();  // ✅ NEW
   }, []);
 
   const loadMetrics = async () => {
@@ -66,7 +70,7 @@ const GlobalMetrics: React.FC = () => {
   };
 
   // ============================================================================
-  // ✅ FEATURE 2: LOAD ERROR METRICS
+  // ✅ FEATURE 2: LOAD ERROR METRICS (API Errors)
   // ============================================================================
   const loadErrorMetrics = async () => {
     try {
@@ -89,23 +93,59 @@ const GlobalMetrics: React.FC = () => {
   };
 
   // ============================================================================
-  // ✅ FEATURE 2: ERROR TYPE FORMATTING & COLORS
+  // ✅ NEW: LOAD REJECTION METRICS (Rejected Suggestions by Error Type)
+  // ============================================================================
+  const loadRejectionMetrics = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${API_URL}/api/metrics/rejected-by-error-type?days=30`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) throw new Error('Failed to load rejection metrics');
+
+      const data = await response.json();
+      setRejectionMetrics(data.rejection_counts || []);
+    } catch (error) {
+      console.error('Error loading rejection metrics:', error);
+    } finally {
+      setRejectionLoading(false);
+    }
+  };
+
+  // ============================================================================
+  // ✅ ERROR TYPE FORMATTING & COLORS
   // ============================================================================
   const getErrorColor = (errorType: string): string => {
     const colors: Record<string, string> = {
-      'RESOURCE_EXHAUSTED': '#dc2626',    // red - rate limit
-      'TIMEOUT': '#f97316',               // orange
-      'DEADLINE_EXCEEDED': '#f97316',     // orange
-      'SERVICE_UNAVAILABLE': '#f59e0b',   // amber
-      'UNAVAILABLE': '#f59e0b',           // amber
-      'INVALID_ARGUMENT': '#eab308',      // yellow
-      'PERMISSION_DENIED': '#b91c1c',     // dark red
-      'NETWORK_ERROR': '#6b7280',         // gray
-      'JSON_PARSE_ERROR': '#8b5cf6',      // purple
-      'INTERNAL_ERROR': '#ef4444',        // red
-      'SAFETY_BLOCK': '#ec4899',          // pink
-      'RECITATION_BLOCK': '#a855f7',      // purple
-      'UNKNOWN_ERROR': '#64748b'          // slate
+      // API Errors
+      'RESOURCE_EXHAUSTED': '#dc2626',
+      'TIMEOUT': '#f97316',
+      'DEADLINE_EXCEEDED': '#f97316',
+      'SERVICE_UNAVAILABLE': '#f59e0b',
+      'UNAVAILABLE': '#f59e0b',
+      'INVALID_ARGUMENT': '#eab308',
+      'PERMISSION_DENIED': '#b91c1c',
+      'NETWORK_ERROR': '#6b7280',
+      'JSON_PARSE_ERROR': '#8b5cf6',
+      'INTERNAL_ERROR': '#ef4444',
+      'SAFETY_BLOCK': '#ec4899',
+      'RECITATION_BLOCK': '#a855f7',
+      'UNKNOWN_ERROR': '#64748b',
+      
+      // Suggestion Error Types
+      'SYNTAX_ERROR': '#dc2626',
+      'NULL_POINTER': '#f97316',
+      'MEMORY_LEAK': '#b91c1c',
+      'PERFORMANCE': '#f59e0b',
+      'SECURITY': '#7c3aed',
+      'UNUSED_VARIABLE': '#eab308',
+      'TYPE_ERROR': '#ec4899',
+      'LOGIC_ERROR': '#ef4444',
+      'STYLE_ISSUE': '#06b6d4',
+      'DOCUMENTATION': '#10b981',
     };
     return colors[errorType] || '#94a3b8';
   };
@@ -117,14 +157,22 @@ const GlobalMetrics: React.FC = () => {
       .replace(/\b\w/g, l => l.toUpperCase());
   };
 
-  // Prepare error bar chart data
+  // Prepare error bar chart data (API errors)
   const errorBarData = errorMetrics.map(err => ({
-    error_type: formatErrorType(err.error_type),
+    error_type: formatErrorType(err.error_type || ''),
     count: err.count,
-    fill: getErrorColor(err.error_type)
+    fill: getErrorColor(err.error_type || '')
+  }));
+
+  // ✅ NEW: Prepare rejection bar chart data (Rejected suggestions)
+  const rejectionBarData = rejectionMetrics.map(err => ({
+    error_type: formatErrorType(err.error_code || ''),
+    count: err.count,
+    fill: getErrorColor(err.error_code || '')
   }));
 
   const totalErrors = errorMetrics.reduce((sum, e) => sum + e.count, 0);
+  const totalRejections = rejectionMetrics.reduce((sum, e) => sum + e.count, 0);  // ✅ NEW
 
   if (loading) {
     return (
@@ -157,7 +205,7 @@ const GlobalMetrics: React.FC = () => {
     { name: 'Info', value: metrics.severity_breakdown.info, color: '#3b82f6' }
   ].filter(item => item.value > 0);
 
-  // Prepare data for Severity Bar Chart with individual colors
+  // Prepare data for Severity Bar Chart
   const severityBarData = [
     { category: 'Critical', count: metrics.severity_breakdown.critical, fill: '#dc2626' },
     { category: 'Major', count: metrics.severity_breakdown.major, fill: '#f97316' },
@@ -234,7 +282,7 @@ const GlobalMetrics: React.FC = () => {
       </div>
 
       {/* ============================================================================ */}
-      {/* ✅ FEATURE 2: API ERROR ANALYSIS SECTION (NEW) */}
+      {/* ✅ FEATURE 2: API ERROR ANALYSIS */}
       {/* ============================================================================ */}
       <div>
         <h2 className="text-2xl font-bold mb-4 text-gray-800">API Error Analysis</h2>
@@ -293,7 +341,6 @@ const GlobalMetrics: React.FC = () => {
                   </BarChart>
                 </ResponsiveContainer>
                 
-                {/* Error Type Legend */}
                 <div className="mt-4 p-4 bg-gray-50 rounded-lg">
                   <p className="text-sm font-semibold text-gray-700 mb-2">Common Error Types:</p>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs text-gray-600">
@@ -331,6 +378,88 @@ const GlobalMetrics: React.FC = () => {
                 </div>
                 <p className="text-gray-600 font-medium">No API errors recorded! 🎉</p>
                 <p className="text-sm text-gray-500 mt-2">All code reviews completed successfully</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ============================================================================ */}
+      {/* ✅ NEW: REJECTED SUGGESTIONS BY ERROR TYPE */}
+      {/* ============================================================================ */}
+      <div>
+        <h2 className="text-2xl font-bold mb-4 text-gray-800">Rejected Suggestions by Error Type</h2>
+        <Card className="hover:shadow-lg transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-lg font-semibold text-gray-800">
+              Most Rejected Suggestion Types (Last 30 Days)
+            </CardTitle>
+            <div className="flex items-center gap-2 text-sm text-gray-600">
+              <XCircle className="w-4 h-4 text-red-500" />
+              <span>Total Rejections: {totalRejections}</span>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {rejectionLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+              </div>
+            ) : rejectionBarData.length > 0 ? (
+              <>
+                <ResponsiveContainer width="100%" height={350}>
+                  <BarChart data={rejectionBarData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis 
+                      dataKey="error_type" 
+                      angle={-45}
+                      textAnchor="end"
+                      height={120}
+                      tick={{ fill: '#6b7280', fontSize: 11 }}
+                      axisLine={{ stroke: '#9ca3af' }}
+                    />
+                    <YAxis 
+                      allowDecimals={false} 
+                      tick={{ fill: '#6b7280', fontSize: 12 }}
+                      axisLine={{ stroke: '#9ca3af' }}
+                      label={{ 
+                        value: 'Rejection Count', 
+                        angle: -90, 
+                        position: 'insideLeft', 
+                        style: { fill: '#6b7280' } 
+                      }}
+                    />
+                    <Tooltip 
+                      contentStyle={{ 
+                        backgroundColor: '#fff', 
+                        border: '1px solid #e5e7eb', 
+                        borderRadius: '8px' 
+                      }}
+                      formatter={(value) => [`${value} rejections`, 'Count']}
+                    />
+                    <Bar dataKey="count" radius={[8, 8, 0, 0]}>
+                      {rejectionBarData.map((entry, index) => (
+                        <Cell key={`rejection-cell-${index}`} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+                
+                <div className="mt-4 p-4 bg-blue-50 rounded-lg">
+                  <p className="text-sm font-semibold text-blue-900 mb-2">💡 Understanding Rejection Patterns:</p>
+                  <p className="text-xs text-blue-700">
+                    This chart shows which error types you reject most often. High rejection rates for 
+                    specific types indicate they may not be useful for your coding style. The system learns 
+                    from these patterns to filter similar suggestions in the future!
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-12">
+                <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
+                  <CheckCircle className="w-8 h-8 text-blue-600" />
+                </div>
+                <p className="text-gray-600 font-medium">No rejections yet!</p>
+                <p className="text-sm text-gray-500 mt-2">Start reviewing code to see rejection patterns</p>
               </div>
             )}
           </CardContent>
@@ -479,7 +608,6 @@ const GlobalMetrics: React.FC = () => {
       <div>
         <h2 className="text-2xl font-bold mb-4 text-gray-800">Issues by Severity</h2>
         
-        {/* Severity Cards Row */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
           <Card className="border-l-4 border-l-red-600 hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
@@ -522,7 +650,6 @@ const GlobalMetrics: React.FC = () => {
           </Card>
         </div>
 
-        {/* Severity Bar Chart with Individual Colors */}
         <Card className="hover:shadow-lg transition-shadow">
           <CardHeader>
             <CardTitle className="text-lg font-semibold text-gray-800">Severity Breakdown (Detailed View)</CardTitle>

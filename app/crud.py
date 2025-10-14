@@ -392,7 +392,7 @@ def bulk_create_suggestions(db: Session, suggestions_data: list):
             original_code=sug_data.get('original_code'),
             explanation=sug_data.get('explanation'),
             error_code=sug_data.get('error_code'),
-            state=models.SuggestionState.PENDING
+            state=models.SuggestionState.pending
         )
         db.add(suggestion)
         created_suggestions.append(suggestion)
@@ -480,9 +480,9 @@ def apply_suggestion_action(
         return None
     
     if action == 'accepted':
-        suggestion.state = models.SuggestionState.ACCEPTED
+        suggestion.state = models.SuggestionState.accepted
     elif action == 'rejected':
-        suggestion.state = models.SuggestionState.REJECTED
+        suggestion.state = models.SuggestionState.rejected
         if reject_reason:
             suggestion.rejection_reason = models.RejectionReason(reject_reason)
         if comment:
