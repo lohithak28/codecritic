@@ -91,7 +91,10 @@ export default function ReviewsHistory() {
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <FileText className="w-4 h-4" />
-                      <span className="font-medium">Session {session.id}</span>
+                      {/* ✅ Show session_name if available, fallback to ID */}
+                      <span className="font-medium truncate">
+                        {session.session_name || `Session ${String(session.id).slice(0, 8)}`}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1 text-xs text-gray-500">
                       <Calendar className="w-3 h-3" />
@@ -154,7 +157,8 @@ export default function ReviewsHistory() {
 
                 {/* Suggestions */}
                 <h2 className="font-semibold mb-4">
-                  Suggestions for Session {selectedSession} ({suggestions.length})
+                  {/* ✅ Show session name in header */}
+                  Suggestions for {sessions.find(s => s.id === selectedSession)?.session_name || `Session ${selectedSession}`} ({suggestions.length})
                 </h2>
                 <div className="space-y-3">
                   {suggestions.map((sug) => (
@@ -162,11 +166,22 @@ export default function ReviewsHistory() {
                       key={sug.id}
                       className="border-l-4 border-blue-500 bg-blue-50 p-4 rounded"
                     >
-                      <div className="flex items-center gap-2 mb-2">
+                      <div className="flex items-center gap-2 mb-2 flex-wrap">
                         <span className="text-sm font-medium">Line {sug.line_number}</span>
-                        <span className="text-xs px-2 py-1 bg-blue-200 text-blue-800 rounded">
-                          {sug.severity}
+                        
+                        {/* ✅ Show error_code for errors, severity for others */}
+                        <span className={`text-xs px-2 py-1 rounded font-mono ${
+                          sug.severity === 'error' ? 'bg-red-200 text-red-800' :
+                          sug.severity === 'warning' ? 'bg-yellow-200 text-yellow-800' :
+                          'bg-blue-200 text-blue-800'
+                        }`}>
+                          {sug.severity === 'error' && sug.error_code
+                            ? sug.error_code
+                            : sug.severity?.toUpperCase() || 'INFO'
+                          }
                         </span>
+                        
+                        {/* State badge */}
                         <span className={`text-xs px-2 py-1 rounded ${
                           sug.state === 'accepted'
                             ? 'bg-green-200 text-green-800'
@@ -177,7 +192,9 @@ export default function ReviewsHistory() {
                           {sug.state}
                         </span>
                       </div>
+                      
                       <p className="text-sm font-medium mb-2">{sug.message}</p>
+                      
                       {sug.explanation && (
                         <div className="prose prose-sm max-w-none bg-white p-3 rounded border border-gray-200 mt-2">
                           <div 
