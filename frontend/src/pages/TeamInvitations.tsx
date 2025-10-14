@@ -107,37 +107,38 @@ const TeamInvitations = () => {
   };
 
   // Peer invitation handlers
-  const handleAcceptPeer = async (invitationId: number) => {
-    try {
-      setProcessingId(`peer-${invitationId}`);
-      const token = localStorage.getItem('token');
-      
-      const response = await fetch(`${API_BASE}/peer-invitations/${invitationId}/accept`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
+ const handleAcceptPeer = async (invitationId: number) => {
+  try {
+    setProcessingId(`peer-${invitationId}`);
+    const token = localStorage.getItem('token');
+    
+    const response = await fetch(`${API_BASE}/peer-invitations/${invitationId}/accept`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      }
+    });
 
-      if (!response.ok) throw new Error('Failed to accept invitation');
-      
-      const data = await response.json();
-      showToast("You've accepted the peer review invitation!", 'success');
-      
-      setPeerInvitations(prev => prev.filter(inv => inv.id !== invitationId));
-      
-      setTimeout(() => {
-        navigate(`/review/${data.session_id}`);
-      }, 1500);
-      
-    } catch (error) {
-      console.error('Failed to accept peer invitation:', error);
-      showToast(error.message || 'Failed to accept invitation', 'error');
-    } finally {
-      setProcessingId(null);
-    }
-  };
+    if (!response.ok) throw new Error('Failed to accept invitation');
+    
+    const data = await response.json();
+    showToast("You've accepted the peer review invitation!", 'success');
+    
+    setPeerInvitations(prev => prev.filter(inv => inv.id !== invitationId));
+    
+    setTimeout(() => {
+      navigate('/peer-reviews');  // ✅ FIXED - goes to My Peer Reviews page
+    }, 1500);
+    
+  } catch (error) {
+    console.error('Failed to accept peer invitation:', error);
+    showToast(error.message || 'Failed to accept invitation', 'error');
+  } finally {
+    setProcessingId(null);
+  }
+};
+
 
   const handleRejectPeer = async (invitationId: number) => {
     if (!confirm('Are you sure you want to decline this peer review invitation?')) {

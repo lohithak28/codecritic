@@ -106,9 +106,10 @@ class CleanupService:
 # Global cleanup service
 cleanup_service = CleanupService()
 
-def review_git_repo(repo_url: str, branch: str = "main") -> List[Dict]:
+def review_git_repo(repo_url: str, branch: str = "main", user_id: int = None, db_session = None) -> List[Dict]:
     """
     Clone a Git repo and review all files - NO CLEANUP DURING REQUEST
+    NOW WITH: User context for pattern learning.
     """
     # Create temp directory with timestamp to avoid conflicts
     timestamp = int(time.time())
@@ -134,14 +135,13 @@ def review_git_repo(repo_url: str, branch: str = "main") -> List[Dict]:
         
         print(f"[DEBUG] Clone successful, starting review...")
 
-        # Review files (automatically skips .git folders)
-        suggestions = review_folder_skip_git(str(temp_dir))
+        # ✅ PASS user_id and db_session to review function
+        suggestions = review_folder_skip_git(str(temp_dir), user_id, db_session)
         
         print(f"[DEBUG] Review completed, found {len(suggestions)} suggestions")
 
     except subprocess.TimeoutExpired:
         print(f"[ERROR] Git clone timed out for {repo_url}")
-        # Still schedule cleanup even on error
         cleanup_service.schedule_cleanup(str(temp_dir))
         return [{"type": "error", "message": f"Git clone timed out for {repo_url}"}]
         
@@ -161,9 +161,11 @@ def review_git_repo(repo_url: str, branch: str = "main") -> List[Dict]:
         cleanup_service.schedule_cleanup(str(temp_dir))
         return suggestions
 
-def review_folder_skip_git(folder_path: str) -> List[Dict]:
+
+def review_folder_skip_git(folder_path: str, user_id: int = None, db_session = None) -> List[Dict]:
     """
     Recursively review all files in a folder, explicitly skipping .git folders.
+    NOW WITH: User context for pattern learning.
     """
     all_suggestions = []
     
@@ -182,25 +184,57 @@ def review_folder_skip_git(folder_path: str) -> List[Dict]:
             # Double-check: Skip any files in .git directories
             if '.git' in file_path.split(os.path.sep):
                 continue
-                
-            file_suggestions = review_file(file_path)
+            
+            # ✅ PASS user_id and db_session
+            file_suggestions = review_file(file_path, user_id, db_session)
             all_suggestions.extend(file_suggestions)
     
     return all_suggestions
 
-def run_full_review(code: str, language: str, filename: str = "code.txt") -> List[Dict]:
+
+def run_full_review(
+    code: str, 
+    language: str, 
+    filename: str = "code.txt",
+    user_id: int = None,      # ✅ NEW: For pattern learning
+    db_session = None          # ✅ NEW: For database access
+) -> List[Dict]:
     """
     Returns a list of suggestion dictionaries for the code snippet.
+    NOW WITH: Pattern learning - filters suggestions based on user preferences.
     """
     all_suggestions = []
 
-    # Gemini AI review
+    # Gemini AI review WITH user-specific filtering
     try:
         print(f"[DEBUG] Calling Gemini API for {language}...")
-        gemini_suggestions = get_code_review(code, language, filename)  # ✅ ADD filename
+        gemini_suggestions = get_code_review(
+            code, 
+            language, 
+            filename,
+            user_id=user_id,      # ✅ PASS user_id for filtering
+            db_session=db_session  # ✅ PASS db for pattern lookup
+        )
+        
+        # ✅ NEW: Check if response contains API errors
+        for sug in gemini_suggestions:
+            if sug.get("state") == "error" and "error_details" in sug:
+                sug["is_api_error"] = True  # Flag for error logging
+        
         all_suggestions.extend(gemini_suggestions)
     except Exception as e:
         print(f"[ERROR] Gemini review failed: {e}")
+        # Return error as a suggestion
+        all_suggestions.append({
+            "line_number": 1,
+            "severity": "UNKNOWN_ERROR",
+            "message": "Unexpected error during AI review",
+            "explanation": str(e)[:300],
+            "suggested_code": "",
+            "state": "error",
+            "file": filename,
+            "is_api_error": True
+        })
 
     # Normalize language
     lang_lower = language.lower()
@@ -213,19 +247,19 @@ def run_full_review(code: str, language: str, filename: str = "code.txt") -> Lis
     else:
         lang_name = lang_lower
 
-        # Python-only static analysis
-        if lang_name == 'python':
-            try:
-                pylint_results = run_pylint(code)
-                all_suggestions.extend(pylint_results)
-            except Exception as e:
-                print(f"[ERROR] Pylint analysis failed: {e}")
+    # Python-only static analysis
+    if lang_name == 'python':
+        try:
+            pylint_results = run_pylint(code)
+            all_suggestions.extend(pylint_results)
+        except Exception as e:
+            print(f"[ERROR] Pylint analysis failed: {e}")
 
-            try:
-                ast_results = analyze_ast(code)
-                all_suggestions.extend(ast_results)
-            except Exception as e:
-                print(f"[ERROR] AST analysis failed: {e}")
+        try:
+            ast_results = analyze_ast(code)
+            all_suggestions.extend(ast_results)
+        except Exception as e:
+            print(f"[ERROR] AST analysis failed: {e}")
 
     # Complexity & Security checks for all languages
     try:
@@ -242,9 +276,11 @@ def run_full_review(code: str, language: str, filename: str = "code.txt") -> Lis
 
     return all_suggestions
 
-def review_file(file_path: str) -> List[Dict]:
+
+def review_file(file_path: str, user_id: int = None, db_session = None) -> List[Dict]:
     """
     Review a single file.
+    NOW WITH: User context for pattern learning.
     """
     file_ext = Path(file_path).suffix
     if file_ext not in SUPPORTED_EXTENSIONS:
@@ -258,13 +294,16 @@ def review_file(file_path: str) -> List[Dict]:
         return []
 
     language = file_ext.lstrip('.')
-    filename = os.path.basename(file_path)  # ✅ GET filename
-    return run_full_review(code, language, filename)  # ✅ PASS filename
+    filename = os.path.basename(file_path)
+    
+    # ✅ PASS user_id and db_session
+    return run_full_review(code, language, filename, user_id, db_session)
 
 
-def review_folder(folder_path: str) -> List[Dict]:
+def review_folder(folder_path: str, user_id: int = None, db_session = None) -> List[Dict]:
     """
     Recursively review all files in a folder.
+    NOW WITH: User context for pattern learning.
     """
     all_suggestions = []
     for root, dirs, files in os.walk(folder_path):
@@ -273,19 +312,26 @@ def review_folder(folder_path: str) -> List[Dict]:
         
         for file in files:
             file_path = os.path.join(root, file)
-            all_suggestions.extend(review_file(file_path))
+            # ✅ PASS user_id and db_session
+            all_suggestions.extend(review_file(file_path, user_id, db_session))
+    
     return all_suggestions
 
 
-def review_submission(submission: Dict, user_feedback_patterns: List[Dict] = None) -> List[Dict]:
+def review_submission(
+    submission: Dict, 
+    user_id: int = None,      # ✅ NEW: For pattern learning
+    db_session = None          # ✅ NEW: For database access
+) -> List[Dict]:
     """
     Returns a list of suggestions for a submission: snippet, file, folder, or repo.
+    NOW WITH: Pattern learning and error tracking.
     """
     sub_type = submission.get('type')
     content = submission.get('content')
     language = submission.get('language', 'python')
     
-    # ✅ GET filename from submission
+    # Get filename from submission
     filename = submission.get('filename') or submission.get('path') or f'snippet.{language}'
 
     if not content or (isinstance(content, str) and not content.strip()):
@@ -293,15 +339,25 @@ def review_submission(submission: Dict, user_feedback_patterns: List[Dict] = Non
 
     try:
         if sub_type == 'snippet':
-            return run_full_review(content, language, filename)  # ✅ PASS filename
+            # ✅ PASS user_id and db_session
+            return run_full_review(content, language, filename, user_id, db_session)
+        
         elif sub_type == 'file':
-            return review_file(content)
+            # ✅ PASS user_id and db_session
+            return review_file(content, user_id, db_session)
+        
         elif sub_type == 'folder':
-            return review_folder(content)
+            # ✅ PASS user_id and db_session
+            return review_folder(content, user_id, db_session)
+        
         elif sub_type == 'repo':
-            return review_git_repo(content)
+            # ✅ PASS user_id and db_session
+            branch = submission.get('branch', 'main')
+            return review_git_repo(content, branch, user_id, db_session)
+        
         else:
             return [{"type": "error", "message": f"Unknown submission type: {sub_type}"}]
+    
     except Exception as e:
         print(f"[ERROR] Review submission failed: {e}")
         return [{"type": "error", "message": f"Review failed: {str(e)}"}]

@@ -7,7 +7,6 @@ from sqlalchemy.orm import relationship
 from .database import Base
 import enum
 
-
 # --------------------------
 # User Model
 # --------------------------
@@ -17,7 +16,7 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True)
     username = Column(String, unique=True, index=True)
-    hashed_password = Column(String, nullable=True)  # nullable for Google users
+    hashed_password = Column(String, nullable=True)
     full_name = Column(String, nullable=True)
 
     # Email verification
@@ -35,10 +34,9 @@ class User(Base):
     projects = relationship("Project", back_populates="owner")
     suggestions = relationship("Suggestion", back_populates="user")
     feedback_patterns = relationship("UserFeedbackPattern", back_populates="user")
-    # Add these lines inside User class after feedback_patterns relationship
     led_teams = relationship("Team", back_populates="leader")
     team_memberships = relationship("TeamMember", back_populates="user")
-
+    error_logs = relationship("ErrorLog", back_populates="user")
 
 # --------------------------
 # Project Model
@@ -59,7 +57,6 @@ class Project(Base):
     owner = relationship("User", back_populates="projects")
     review_sessions = relationship("ReviewSession", back_populates="project")
 
-
 # --------------------------
 # Review Session Model
 # --------------------------
@@ -67,43 +64,6 @@ class SessionStatus(enum.Enum):
     ACTIVE = "active"
     COMPLETED = "completed"
     FAILED = "failed"
-
-class ReviewResult(Base):
-    __tablename__ = "review_results"
-
-    id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("review_sessions.id"))
-    submission_id = Column(Integer)
-    file_id = Column(Integer, ForeignKey("file_blobs.id"), nullable=True)
-    suggestions = Column(JSON)
-    review_text = Column(Text, nullable=True)  # ADD THIS LINE
-    
-
-
-    # Optional relationships
-    session = relationship("ReviewSession", backref="review_results")
-    file = relationship("FileBlob", backref="review_results")
-
-# --------------------------
-# Review Model (AI review feedback storage)
-# --------------------------
-class Review(Base):
-    __tablename__ = "reviews"
-
-    id = Column(Integer, primary_key=True, index=True)
-    submission_id = Column(Integer, ForeignKey("code_submissions.id"))
-    review_text = Column(Text, nullable=False)   # AI review output
-    instruction = Column(Text, nullable=True)    # user prompt
-    feedback = Column(Boolean, nullable=True)    # quick 👍/👎
-    feedback_detailed = Column(Text, nullable=True)  # longer feedback
-    feedback_reason = Column(Text, nullable=True)    # reason for reject
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-
-    # Relationships
-    submission = relationship("CodeSubmission", backref="reviews")
-
-
 
 class ReviewSession(Base):
     __tablename__ = "review_sessions"
@@ -113,7 +73,7 @@ class ReviewSession(Base):
     initiator_id = Column(Integer, ForeignKey("users.id"))
     branch = Column(String, default="main")
     status = Column(Enum(SessionStatus), default=SessionStatus.ACTIVE)
-    session_name = Column(String, nullable=True)
+    session_name = Column(String(100), nullable=True)  # ✅ FEATURE 1: Optional display name
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     closed_at = Column(DateTime(timezone=True), nullable=True)
@@ -125,7 +85,40 @@ class ReviewSession(Base):
     files = relationship("FileBlob", back_populates="session")
     suggestions = relationship("Suggestion", back_populates="session")
     peer_reviewers = relationship("PeerReviewer", back_populates="session")
+    error_logs = relationship("ErrorLog", back_populates="session")
 
+class ReviewResult(Base):
+    __tablename__ = "review_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("review_sessions.id"))
+    submission_id = Column(Integer)
+    file_id = Column(Integer, ForeignKey("file_blobs.id"), nullable=True)
+    suggestions = Column(JSON)
+    review_text = Column(Text, nullable=True)
+
+    # Relationships
+    session = relationship("ReviewSession", backref="review_results")
+    file = relationship("FileBlob", backref="review_results")
+
+# --------------------------
+# Review Model
+# --------------------------
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    submission_id = Column(Integer, ForeignKey("code_submissions.id"))
+    review_text = Column(Text, nullable=False)
+    instruction = Column(Text, nullable=True)
+    feedback = Column(Boolean, nullable=True)
+    feedback_detailed = Column(Text, nullable=True)
+    feedback_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    submission = relationship("CodeSubmission", backref="reviews")
 
 # --------------------------
 # Code Submission Model
@@ -135,11 +128,10 @@ class CodeSubmission(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("review_sessions.id"), nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # NEW
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)  # NEW
-    
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
 
-    submission_type = Column(String)  # text, file, folder, repo
+    submission_type = Column(String)
     submission_order = Column(Integer, default=1)
     submission_metadata = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -148,10 +140,8 @@ class CodeSubmission(Base):
     session = relationship("ReviewSession", back_populates="submissions")
     files = relationship("FileBlob", back_populates="submission")
     suggestions = relationship("Suggestion", back_populates="submission")
-    user = relationship("User", backref="submissions")   # NEW
-    project = relationship("Project", backref="submissions")  # NEW
-
-
+    user = relationship("User", backref="submissions")
+    project = relationship("Project", backref="submissions")
 
 # --------------------------
 # File Blob Model
@@ -174,12 +164,10 @@ class FileBlob(Base):
     submission = relationship("CodeSubmission", back_populates="files")
     suggestions = relationship("Suggestion", back_populates="file")
 
-
 # --------------------------
 # Suggestion Model
 # --------------------------
 class RejectionReason(enum.Enum):
-    # CHANGE THESE TO MATCH THE LOWERCASE STRING VALUES
     incorrect_suggestion = "incorrect_suggestion"
     not_applicable = "not_applicable"
     prefer_current_code = "prefer_current_code"
@@ -188,14 +176,11 @@ class RejectionReason(enum.Enum):
     readability_issue = "readability_issue"
     context_missing = "context_missing"
     false_positive = "false_positive"
-    # ... other reasons ...
-
 
 class SuggestionState(enum.Enum):
     pending = "pending"
     accepted = "accepted"
     rejected = "rejected"
-
 
 class Suggestion(Base):
     __tablename__ = "suggestions"
@@ -216,6 +201,7 @@ class Suggestion(Base):
     rejection_comment = Column(Text, nullable=True)
     error_code = Column(String, nullable=True)
     feedback_timestamp = Column(DateTime(timezone=True), nullable=True)
+    pattern_fingerprint = Column(String(64), nullable=True, index=True)  # ✅ FEATURE 3: For pattern matching
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -224,7 +210,6 @@ class Suggestion(Base):
     submission = relationship("CodeSubmission", back_populates="suggestions")
     session = relationship("ReviewSession", back_populates="suggestions")
     user = relationship("User", back_populates="suggestions")
-
 
 # --------------------------
 # Peer Reviewer Model
@@ -235,14 +220,13 @@ class PeerReviewer(Base):
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("review_sessions.id"))
     user_id = Column(Integer, ForeignKey("users.id"))
-    status = Column(String, default="pending")  # pending, accepted, rejected
-    continue_to_next = Column(Boolean, default=False)  # NEW: carry reviewer forward
+    status = Column(String, default="pending")
+    continue_to_next = Column(Boolean, default=False)
     added_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
     session = relationship("ReviewSession", back_populates="peer_reviewers")
     user = relationship("User")
-
 
 # --------------------------
 # User Feedback Pattern Model
@@ -253,7 +237,7 @@ class UserFeedbackPattern(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     suggestion_type = Column(String(100))
-    pattern_hash = Column(String(64))
+    pattern_hash = Column(String(64), index=True)  # ✅ FEATURE 3: MD5 hash of pattern
     acceptance_rate = Column(Integer, default=0)
     total_occurrences = Column(Integer, default=0)
     accepted_count = Column(Integer, default=0)
@@ -263,7 +247,27 @@ class UserFeedbackPattern(Base):
 
     # Relationships
     user = relationship("User", back_populates="feedback_patterns")
-# Add these at the end of models.py, after UserFeedbackPattern class
+
+# --------------------------
+# ✅ FEATURE 2: Error Log Model (NEW)
+# --------------------------
+class ErrorLog(Base):
+    __tablename__ = "error_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    session_id = Column(Integer, ForeignKey("review_sessions.id"), nullable=True)
+    error_type = Column(String(50), index=True)  # e.g., "RESOURCE_EXHAUSTED"
+    error_code = Column(Integer)  # e.g., 429
+    file_name = Column(String(255), nullable=True)
+    language = Column(String(50), nullable=True)
+    error_message = Column(Text, nullable=True)
+    technical_details = Column(Text, nullable=True)
+    occurred_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    user = relationship("User", back_populates="error_logs")
+    session = relationship("ReviewSession", back_populates="error_logs")
 
 # --------------------------
 # Team Model
@@ -281,7 +285,6 @@ class Team(Base):
     leader = relationship("User", back_populates="led_teams")
     members = relationship("TeamMember", back_populates="team", cascade="all, delete-orphan")
 
-
 # --------------------------
 # Team Member Model
 # --------------------------
@@ -291,7 +294,7 @@ class TeamMember(Base):
     id = Column(Integer, primary_key=True, index=True)
     team_id = Column(Integer, ForeignKey("teams.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    status = Column(String, default="pending")  # pending, accepted, rejected
+    status = Column(String, default="pending")
     joined_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships

@@ -1,6 +1,8 @@
+# app/gemini_client.py
 import os
 import json
 import re
+import hashlib
 from dotenv import load_dotenv
 import google.generativeai as genai
 from typing import List, Dict, Optional, Tuple
@@ -48,6 +50,186 @@ IGNORE_PATTERNS = [
     'yarn.lock', '.env', '.DS_Store'
 ]
 
+
+# ============================================================================
+# ✅ FEATURE 2: ERROR PARSING - Parse Gemini API errors into structured types
+# ============================================================================
+def parse_gemini_error(exception: Exception) -> dict:
+    """
+    Parse Gemini API errors and return structured error info.
+    Returns dict with error_type, error_code, and user_message.
+    """
+    error_str = str(exception)
+    error_type = "UNKNOWN_ERROR"
+    error_code = 500
+    user_message = "An unexpected error occurred during code review."
+    
+    # Parse common Gemini API error patterns
+    if "400" in error_str or "INVALID_ARGUMENT" in error_str:
+        error_type = "INVALID_ARGUMENT"
+        error_code = 400
+        user_message = "Invalid code format or parameters. Please check your submission."
+    
+    elif "403" in error_str or "PERMISSION_DENIED" in error_str:
+        error_type = "PERMISSION_DENIED"
+        error_code = 403
+        user_message = "API authentication failed. Please contact support."
+    
+    elif "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
+        error_type = "RESOURCE_EXHAUSTED"
+        error_code = 429
+        user_message = "API rate limit exceeded. Please wait 60 seconds and try again."
+    
+    elif "500" in error_str or "INTERNAL" in error_str:
+        error_type = "INTERNAL_ERROR"
+        error_code = 500
+        user_message = "Internal server error. The code may be too large. Try reducing size."
+    
+    elif "503" in error_str or "UNAVAILABLE" in error_str:
+        error_type = "SERVICE_UNAVAILABLE"
+        error_code = 503
+        user_message = "AI service temporarily unavailable. Please retry in a moment."
+    
+    elif "504" in error_str or "DEADLINE_EXCEEDED" in error_str or "timeout" in error_str.lower():
+        error_type = "TIMEOUT"
+        error_code = 504
+        user_message = "Request timeout. Code analysis took too long. Try smaller code snippets."
+    
+    elif "SAFETY" in error_str.upper():
+        error_type = "SAFETY_BLOCK"
+        error_code = 400
+        user_message = "Content blocked due to safety filters."
+    
+    elif "RECITATION" in error_str.upper():
+        error_type = "RECITATION_BLOCK"
+        error_code = 400
+        user_message = "Output blocked due to potential copyright similarity."
+    
+    elif "network" in error_str.lower() or "connection" in error_str.lower():
+        error_type = "NETWORK_ERROR"
+        error_code = 0
+        user_message = "Network connection failed. Please check your internet connection."
+    
+    return {
+        "error_type": error_type,
+        "error_code": error_code,
+        "user_message": user_message,
+        "technical_details": error_str[:500]
+    }
+
+
+# ============================================================================
+# ✅ FEATURE 3: PATTERN LEARNING - Categorize and fingerprint suggestions
+# ============================================================================
+def categorize_suggestion(message: str) -> str:
+    """
+    Categorize suggestions into types for pattern matching.
+    This helps group similar suggestions together.
+    """
+    message_lower = message.lower()
+    
+    # Code style categories
+    if any(word in message_lower for word in ['comprehension', 'list comprehension', 'dict comprehension']):
+        return 'LIST_COMPREHENSION'
+    elif any(word in message_lower for word in ['lambda', 'anonymous function']):
+        return 'LAMBDA_USAGE'
+    elif any(word in message_lower for word in ['type hint', 'typing', 'annotation']):
+        return 'TYPE_HINTS'
+    elif any(word in message_lower for word in ['docstring', 'documentation', 'comment']):
+        return 'DOCUMENTATION'
+    elif any(word in message_lower for word in ['exception', 'try', 'catch', 'error handling']):
+        return 'ERROR_HANDLING'
+    elif any(word in message_lower for word in ['null', 'none', 'undefined', 'null check']):
+        return 'NULL_SAFETY'
+    elif any(word in message_lower for word in ['loop', 'for', 'while', 'iterate']):
+        return 'LOOP_STYLE'
+    elif any(word in message_lower for word in ['variable name', 'naming', 'identifier']):
+        return 'NAMING_CONVENTION'
+    elif any(word in message_lower for word in ['import', 'unused', 'unused import']):
+        return 'UNUSED_IMPORT'
+    elif any(word in message_lower for word in ['async', 'await', 'promise']):
+        return 'ASYNC_PATTERN'
+    elif any(word in message_lower for word in ['performance', 'optimize', 'efficiency']):
+        return 'PERFORMANCE'
+    elif any(word in message_lower for word in ['security', 'vulnerability', 'injection']):
+        return 'SECURITY'
+    else:
+        return 'GENERAL'
+
+
+def generate_suggestion_fingerprint(suggestion: dict) -> str:
+    """
+    Create a unique fingerprint for a suggestion pattern.
+    Similar suggestions will have the same fingerprint.
+    
+    This is the KEY to pattern learning - we hash:
+    - Severity level
+    - Key words from the message
+    - Category type
+    """
+    # Normalize suggestion characteristics
+    pattern = {
+        "severity": suggestion.get("severity", "").lower(),
+        # Extract key words from message (first 5 significant words)
+        "message_keywords": sorted([
+            word.lower() for word in suggestion.get("message", "").split()[:5]
+            if len(word) > 3  # Skip short words like "the", "is", etc.
+        ]),
+        # Category based on message content
+        "category": categorize_suggestion(suggestion.get("message", ""))
+    }
+    
+    # Create MD5 hash of the pattern
+    pattern_str = json.dumps(pattern, sort_keys=True)
+    return hashlib.md5(pattern_str.encode()).hexdigest()
+
+
+def filter_suggestions_by_user_patterns(
+    suggestions: List[dict],
+    user_id: int,
+    db_session
+) -> List[dict]:
+    """
+    Filter out suggestions that match user's rejection patterns.
+    Only filters if user has rejected this pattern 2+ times with low acceptance.
+    
+    This is where the MAGIC happens - suggestions the user doesn't like
+    are automatically filtered out!
+    """
+    from app.models import UserFeedbackPattern
+    
+    # Get user's rejection patterns (rejected 2+ times with low acceptance rate)
+    rejected_patterns = db_session.query(UserFeedbackPattern).filter(
+        UserFeedbackPattern.user_id == user_id,
+        UserFeedbackPattern.rejected_count >= 2,  # Rejected at least twice
+        UserFeedbackPattern.acceptance_rate < 30  # Less than 30% acceptance
+    ).all()
+    
+    # Create set of rejected pattern hashes for fast lookup
+    rejected_hashes = {pattern.pattern_hash for pattern in rejected_patterns}
+    
+    # Filter suggestions
+    filtered_suggestions = []
+    filtered_count = 0
+    
+    for suggestion in suggestions:
+        fingerprint = generate_suggestion_fingerprint(suggestion)
+        
+        if fingerprint in rejected_hashes:
+            filtered_count += 1
+            print(f"[LEARNING] Filtered suggestion for user {user_id}: {suggestion.get('message', '')[:50]}...")
+        else:
+            filtered_suggestions.append(suggestion)
+    
+    if filtered_count > 0:
+        print(f"[LEARNING] Filtered {filtered_count} suggestions based on user preferences")
+    
+    return filtered_suggestions
+
+
+# ============================================================================
+# UTILITY FUNCTIONS
+# ============================================================================
 def detect_language_from_extension(filename: str) -> str:
     """Detect programming language from file extension."""
     ext = os.path.splitext(filename)[1].lower()
@@ -58,6 +240,7 @@ def detect_language_from_extension(filename: str) -> str:
     
     return 'unknown'
 
+
 def get_supported_extensions() -> List[str]:
     """Get all supported file extensions as a flat list."""
     extensions = []
@@ -65,10 +248,12 @@ def get_supported_extensions() -> List[str]:
         extensions.extend(exts)
     return extensions
 
+
 def is_supported_file(filename: str) -> bool:
     """Check if a file is supported for code review."""
     ext = os.path.splitext(filename)[1].lower()
     return ext in get_supported_extensions()
+
 
 def should_ignore(path: str) -> bool:
     """Check if a path should be ignored."""
@@ -78,6 +263,7 @@ def should_ignore(path: str) -> bool:
             return True
     return False
 
+
 def sanitize_code(code: str) -> str:
     """Remove sensitive tokens/passwords from code before sending to Gemini."""
     code = re.sub(r"(?i)password\s*=\s*['\"].{6,}['\"]", "password='REDACTED'", code)
@@ -85,6 +271,7 @@ def sanitize_code(code: str) -> str:
     code = re.sub(r"(?i)secret\s*=\s*['\"].{6,}['\"]", "secret='REDACTED'", code)
     code = re.sub(r"([A-Za-z0-9+/]{100,}={0,2})", "<REDACTED_BLOB>", code)
     return code
+
 
 def extract_snippet_from_code(code: str, line_number: int, window: int = 3) -> str:
     """Extract a few lines of context around a line number from the code."""
@@ -98,10 +285,26 @@ def extract_snippet_from_code(code: str, line_number: int, window: int = 3) -> s
 
     return "\n".join(lines[start:end]).strip()
 
-def get_code_review(code: str, language: str, filename: str) -> List[dict]:
+
+# ============================================================================
+# ✅ MAIN FUNCTION: Get Code Review (ALL 3 FEATURES INTEGRATED)
+# ============================================================================
+def get_code_review(
+    code: str, 
+    language: str, 
+    filename: str,
+    user_id: int = None,      # ✅ FEATURE 3: For pattern filtering
+    db_session = None          # ✅ FEATURE 3: Database access
+) -> List[dict]:
     """
     Get detailed code review from Gemini AI with language-specific analysis.
-    Returns a list of structured suggestions. Returns empty list if no issues found.
+    
+    Returns a list of structured suggestions OR error object if API fails.
+    Automatically filters suggestions based on user's learned patterns.
+    
+    Features:
+    - Feature 2: Returns structured error objects with specific error types
+    - Feature 3: Filters out suggestions user has rejected 2+ times
     """
     if not code or not code.strip():
         print(f"[SKIP] Empty code in {filename}")
@@ -153,9 +356,11 @@ CRITICAL:
 - If no critical issues exist, return: []
 
 Code to review ({language}):
+
 ```{language}
 {sanitized_code}
 ```
+
 
 Return ONLY a valid JSON array (or empty [] if no issues):
 """
@@ -174,9 +379,9 @@ Return ONLY a valid JSON array (or empty [] if no issues):
                         "properties": {
                             "line_number": {"type": "integer"},
                             "severity": {"type": "string", "enum": ["error", "warning", "info"]},
-                            "message": {"type": "string"},  # ✅ REMOVED maxLength
-                            "explanation": {"type": "string"},  # ✅ REMOVED maxLength
-                            "suggested_code": {"type": "string"}  # ✅ REMOVED maxLength
+                            "message": {"type": "string"},
+                            "explanation": {"type": "string"},
+                            "suggested_code": {"type": "string"}
                         },
                         "required": ["line_number", "severity", "message", "explanation", "suggested_code"]
                     }
@@ -193,6 +398,16 @@ Return ONLY a valid JSON array (or empty [] if no issues):
             sug["state"] = "pending"
             sug["file"] = filename
             sug["original_code"] = extract_snippet_from_code(code, sug["line_number"], window=2)
+            # ✅ FEATURE 3: Generate fingerprint for pattern learning
+            sug["pattern_fingerprint"] = generate_suggestion_fingerprint(sug)
+        
+        # ✅ FEATURE 3: Filter based on user rejection patterns
+        if user_id and db_session:
+            suggestions_data = filter_suggestions_by_user_patterns(
+                suggestions_data,
+                user_id,
+                db_session
+            )
         
         if suggestions_data:
             print(f"[FOUND] {len(suggestions_data)} issues in {filename}")
@@ -206,32 +421,44 @@ Return ONLY a valid JSON array (or empty [] if no issues):
         raw_response = response.text if 'response' in locals() else 'No response'
         print(f"Raw response preview: {raw_response[:500]}")
         
-        # Attempt to salvage partial data
-        try:
-            import re
-            cleaned = re.sub(
-                r'("suggested_code":\s*")((?:[^"\\]|\\.){800,})',
-                r'\1[Truncated - check line number]',
-                raw_response
-            )
-            suggestions_data = json.loads(cleaned)
-            print(f"[RECOVERED] Got {len(suggestions_data)} suggestions after cleanup")
-            
-            for sug in suggestions_data:
-                sug["state"] = "pending"
-                sug["file"] = filename
-                sug["original_code"] = extract_snippet_from_code(code, sug.get("line_number"), window=2)
-            
-            return suggestions_data
-        except:
-            print(f"[FAILED] Could not recover suggestions for {filename}")
-            return []
+        # ✅ FEATURE 2: Return error as suggestion with specific type
+        return [{
+            "line_number": 1,
+            "severity": "JSON_PARSE_ERROR",  # Specific error type
+            "message": "Failed to parse AI response - invalid JSON format",
+            "explanation": "The AI returned malformed JSON. This is usually temporary. Please try again.",
+            "suggested_code": "",
+            "state": "error",
+            "file": filename,
+            "is_api_error": True,
+            "error_details": {
+                "error_type": "JSON_PARSE_ERROR",
+                "error_code": 422,
+                "user_message": "AI response format error. Please retry.",
+                "technical_details": str(e)[:200]
+            }
+        }]
             
     except Exception as e:
         print(f"[ERROR] Gemini API call failed for {filename}: {e}")
         import traceback
         traceback.print_exc()
-        return []
+        
+        # ✅ FEATURE 2: Parse error and return structured error object
+        error_info = parse_gemini_error(e)
+        
+        return [{
+            "line_number": 1,
+            "severity": error_info["error_type"],  # e.g., "RESOURCE_EXHAUSTED"
+            "message": error_info["user_message"],
+            "explanation": f"Error Code: {error_info['error_code']}. {error_info['technical_details'][:200]}",
+            "suggested_code": "",
+            "state": "error",
+            "file": filename,
+            "is_api_error": True,
+            "error_details": error_info
+        }]
+
 
 def scan_directory(directory_path: str) -> List[Dict[str, str]]:
     """
@@ -263,25 +490,11 @@ def scan_directory(directory_path: str) -> List[Dict[str, str]]:
     
     return files_to_review
 
-def review_repository(repo_path: str) -> Dict[str, any]:
+
+def review_repository(repo_path: str, user_id: int = None, db_session = None) -> Dict[str, any]:
     """
     Review all code files in a repository.
     Returns only files that have issues.
-    
-    Returns:
-    {
-        'total_files_scanned': int,
-        'files_with_issues': int,
-        'total_issues_found': int,
-        'results': [
-            {
-                'file': 'path/to/file.py',
-                'language': 'python',
-                'issue_count': 3,
-                'issues': [...]
-            }
-        ]
-    }
     """
     print(f"\n{'='*60}")
     print(f"Starting code review for: {repo_path}")
@@ -311,11 +524,13 @@ def review_repository(repo_path: str) -> Dict[str, any]:
             with open(file_info['absolute_path'], 'r', encoding='utf-8', errors='ignore') as f:
                 code = f.read()
             
-            # Get review
+            # Get review with user filtering
             issues = get_code_review(
                 code=code,
                 language=file_info['language'],
-                filename=file_info['relative_path']
+                filename=file_info['relative_path'],
+                user_id=user_id,           # ✅ FEATURE 3
+                db_session=db_session      # ✅ FEATURE 3
             )
             
             # Only add to results if issues were found
@@ -344,8 +559,9 @@ def review_repository(repo_path: str) -> Dict[str, any]:
         'total_files_scanned': len(files_to_review),
         'files_with_issues': len(results_with_issues),
         'total_issues_found': total_issues,
-        'results': results_with_issues  # Only files with issues
+        'results': results_with_issues
     }
+
 
 def get_modified_code(
     original_code: str,
@@ -371,7 +587,7 @@ def get_modified_code(
         changes_text += f"--- Change {i} (Line {line_num}) ---\n"
         changes_text += f"Issue: {sug.get('message', '')}\n"
         changes_text += f"Reason: {sug.get('explanation', '')}\n"
-        changes_text += f"Apply this fix:\n```\n{suggested_code}\n```\n\n"
+        changes_text += f"Apply this fix:\n``````\n\n"
     
     rejected_text = ""
     if rejected_suggestions:
@@ -389,6 +605,7 @@ RULES:
 5. Ensure the resulting code is syntactically correct
 
 Original {language} Code:
+
 ```{language}
 {original_code}
 ```
@@ -414,7 +631,7 @@ Modified Code (return the complete file):
         modified_code = response.text
         
         # Remove any markdown code fences if present
-        modified_code = re.sub(r'^```\w*\n', '', modified_code)
+        modified_code = re.sub(r'^```[a-zA-Z]*\n', '', modified_code) 
         modified_code = re.sub(r'\n```$', '', modified_code)
         modified_code = modified_code.strip()
         
@@ -429,10 +646,11 @@ Modified Code (return the complete file):
         print(f"Error generating modified code: {e}")
         return original_code
 
+
 # Example usage
 if __name__ == "__main__":
     # Test with a repository path
-    test_repo_path = "./test_code"  # Change this to your repo path
+    test_repo_path = "./test_code"
     
     results = review_repository(test_repo_path)
     
@@ -450,7 +668,7 @@ if __name__ == "__main__":
             print(f"\n   {severity_icon} Line {issue['line_number']}: {issue['message']}")
             print(f"      {issue['explanation']}")
     
-    # Save results to JSON for frontend
+    # Save results to JSON
     with open('review_results.json', 'w') as f:
         json.dump(results, f, indent=2)
     

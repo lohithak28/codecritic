@@ -3,11 +3,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { LogOut, Plus, Clock, Check, X, Code, AlertCircle, Users } from 'lucide-react';
+import { LogOut, Plus, Clock, Check, X, Code, AlertCircle, Users, Edit2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PeerInviteDialog } from './Invitations';
 import { invitationAPI } from '../services/api';
-//import ReviewMetrics from './ReviewMetrics';
 import GlobalMetrics from '../components/GlobalMetrics';
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -52,8 +51,10 @@ interface ToastProps {
 
 interface Session {
   id: number;
+  session_name?: string | null;  // ✅ FEATURE 1: Added
   created_at: string;
   is_active?: boolean;
+  status?: string;
 }
 
 interface Suggestion {
@@ -66,12 +67,12 @@ interface Suggestion {
   suggested_code?: string;
   explanation?: string;
   rejection_reason?: string;
-  reviewed_by?: {  // ✅ ADD THIS
+  reviewed_by?: {
     id: number;
     username: string;
     email: string;
   };
-  reviewed_at?: string;  // ✅ ADD THIS
+  reviewed_at?: string;
 }
 
 interface CurrentUser {
@@ -104,12 +105,56 @@ const Toast: React.FC<ToastProps> = ({ message, type = 'info', onClose }) => (
   </div>
 );
 
+// ============================================================================
+// ✅ FEATURE 1: SESSION LIST WITH RENAME FUNCTIONALITY
+// ============================================================================
 const SessionList: React.FC<{
   sessions: Session[];
   activeSessionId: number | null;
   onSelectSession: (id: number) => void;
   onCreateSession: () => void;
-}> = ({ sessions, activeSessionId, onSelectSession, onCreateSession }) => {
+  onRenameSession: (id: number, newName: string) => void;  // ✅ NEW
+}> = ({ sessions, activeSessionId, onSelectSession, onCreateSession, onRenameSession }) => {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+
+  const handleStartEdit = (session: Session, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingId(session.id);
+    setEditName(session.session_name || `Session ${String(session.id).slice(0, 8)}`);
+  };
+
+  const handleSaveRename = async (sessionId: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    
+    const trimmedName = editName.trim();
+    if (trimmedName) {
+      await onRenameSession(sessionId, trimmedName);
+    }
+    
+    setEditingId(null);
+  };
+
+  const handleCancelEdit = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingId(null);
+    setEditName("");
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent, sessionId: number) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const trimmedName = editName.trim();
+      if (trimmedName) {
+        onRenameSession(sessionId, trimmedName);
+      }
+      setEditingId(null);
+    } else if (e.key === 'Escape') {
+      setEditingId(null);
+      setEditName("");
+    }
+  };
+
   return (
     <div className="w-64 border-r border-gray-200 bg-white p-4 flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -129,24 +174,64 @@ const SessionList: React.FC<{
           sessions.map((session) => (
             <Card
               key={session.id}
-              className={`p-3 cursor-pointer transition-colors hover:bg-gray-50 ${
+              className={`p-3 cursor-pointer transition-colors hover:bg-gray-50 group ${
                 session.id === activeSessionId ? 'bg-blue-50 border-blue-500' : ''
               }`}
-              onClick={() => onSelectSession(session.id)}
+              onClick={() => editingId !== session.id && onSelectSession(session.id)}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">
-                    Session {String(session.id).slice(0, 8)}
-                  </p>
-                  <div className="flex items-center gap-1 mt-1">
+                  {editingId === session.id ? (
+                    // ✅ EDIT MODE
+                    <div className="flex items-center gap-1 mb-2" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(e, session.id)}
+                        className="flex-1 px-2 py-1 text-sm border border-blue-400 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        maxLength={100}
+                        autoFocus
+                      />
+                      <button
+                        onClick={(e) => handleSaveRename(session.id, e)}
+                        className="p-1 text-green-600 hover:bg-green-50 rounded"
+                        title="Save"
+                      >
+                        <Check className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={handleCancelEdit}
+                        className="p-1 text-red-600 hover:bg-red-50 rounded"
+                        title="Cancel"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    // ✅ VIEW MODE
+                    <div className="flex items-center gap-2 mb-1">
+                      <p className="text-sm font-medium truncate flex-1">
+                        {session.session_name || `Session ${String(session.id).slice(0, 8)}`}
+                      </p>
+                      <button
+                        onClick={(e) => handleStartEdit(session, e)}
+                        className="p-1 opacity-0 group-hover:opacity-100 hover:bg-gray-200 rounded transition-opacity"
+                        title="Rename session"
+                      >
+                        <Edit2 className="w-3 h-3 text-gray-600" />
+                      </button>
+                    </div>
+                  )}
+                  
+                  <div className="flex items-center gap-1">
                     <Clock className="w-3 h-3 text-gray-400" />
                     <p className="text-xs text-gray-500">
                       {new Date(session.created_at).toLocaleDateString()}
                     </p>
                   </div>
                 </div>
-                {session.is_active && (
+                {(session.is_active || session.status === 'active') && (
                   <div className="w-2 h-2 bg-green-500 rounded-full mt-1" />
                 )}
               </div>
@@ -205,7 +290,7 @@ const SuggestionCard: React.FC<{
       <CardContent className="pt-6 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 space-y-3">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Code className="w-4 h-4 text-gray-400" />
               <span className="text-xs text-gray-500">
                 ID: {String(suggestion.id).slice(0, 8)}
@@ -223,23 +308,23 @@ const SuggestionCard: React.FC<{
               >
                 {suggestion.state}
               </Badge>
-              {/* Add this after the badges section */}
-{suggestion.reviewed_by && (
-  <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
-    <Users className="w-4 h-4 text-green-600" />
-    <div className="flex-1">
-      <p className="text-sm font-medium text-green-900">
-        Reviewed by: {suggestion.reviewed_by.username}
-      </p>
-      {suggestion.reviewed_at && (
-        <p className="text-xs text-green-600">
-          {new Date(suggestion.reviewed_at).toLocaleDateString()} at{' '}
-          {new Date(suggestion.reviewed_at).toLocaleTimeString()}
-        </p>
-      )}
-    </div>
-  </div>
-)}
+              
+              {suggestion.reviewed_by && (
+                <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
+                  <Users className="w-4 h-4 text-green-600" />
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-green-900">
+                      Reviewed by: {suggestion.reviewed_by.username}
+                    </p>
+                    {suggestion.reviewed_at && (
+                      <p className="text-xs text-green-600">
+                        {new Date(suggestion.reviewed_at).toLocaleDateString()} at{' '}
+                        {new Date(suggestion.reviewed_at).toLocaleTimeString()}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -395,16 +480,14 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  // Change line where you call loadSuggestions():
-const loadSuggestions = async (sessionId: number) => {
-  try {
-    // ✅ USE THE NEW ENDPOINT that includes reviewer info
-    const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
-    setSuggestions(data.suggestions || []);
-  } catch (error) {
-    console.error('Failed to load suggestions:', error);
-  }
-};
+  const loadSuggestions = async (sessionId: number) => {
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
+      setSuggestions(data.suggestions || []);
+    } catch (error) {
+      console.error('Failed to load suggestions:', error);
+    }
+  };
 
   const handleCreateSession = async () => {
     try {
@@ -424,6 +507,28 @@ const loadSuggestions = async (sessionId: number) => {
 
   const handleSelectSession = (sessionId: number) => {
     setActiveSessionId(sessionId);
+  };
+
+  // ============================================================================
+  // ✅ FEATURE 1: HANDLE SESSION RENAME
+  // ============================================================================
+  const handleRenameSession = async (sessionId: number, newName: string) => {
+    try {
+      await authFetch(`${API_BASE_URL}/sessions/${sessionId}/rename`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: newName }),
+      });
+      
+      // Update local state
+      setSessions(prev =>
+        prev.map(s => s.id === sessionId ? { ...s, session_name: newName } : s)
+      );
+      
+      showToast('Session renamed successfully', 'success');
+    } catch (error) {
+      console.error('Failed to rename session:', error);
+      showToast('Failed to rename session', 'error');
+    }
   };
 
   const handleAcceptSuggestion = async (suggestionId: number) => {
@@ -449,8 +554,7 @@ const loadSuggestions = async (sessionId: number) => {
       });
       setSuggestions(prev =>
         prev.map(s =>
-          s.id === suggestionId ? { ...s, state: 'rejected', rejection_reason: reason } : s
-        )
+          s.id === suggestionId ? { ...s, state: 'rejected', rejection_reason: reason } : s)
       );
       showToast('Suggestion rejected', 'success');
     } catch (error) {
@@ -500,7 +604,7 @@ const loadSuggestions = async (sessionId: number) => {
             </div>
             <h1 className="text-xl font-semibold">CodeCritic</h1>
           </div>
-  
+
           <div className="flex items-center gap-2">
             {currentUser && (
               <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
@@ -512,7 +616,7 @@ const loadSuggestions = async (sessionId: number) => {
                 </span>
               </div>
             )}
-  
+
             <button 
               className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
               onClick={() => navigate('/reviews-history')}
@@ -522,7 +626,7 @@ const loadSuggestions = async (sessionId: number) => {
               </svg>
               View All Reviews
             </button>
-  
+
             <button 
               className="relative flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
               onClick={() => navigate('/invitations')}
@@ -538,7 +642,6 @@ const loadSuggestions = async (sessionId: number) => {
               )}
             </button>
 
-            {/* NEW: Peer Review History Button */}
             <button 
               className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
               onClick={() => navigate('/peer-reviews')}
@@ -546,12 +649,12 @@ const loadSuggestions = async (sessionId: number) => {
               <Users className="w-4 h-4" />
               My Peer Reviews
             </button>
-  
+
             <PeerInviteDialog
               sessionId={activeSessionId}
               onInvite={handleInvitePeer}
             />
-  
+
             <button 
               className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
               onClick={() => navigate('/teams')}
@@ -561,7 +664,7 @@ const loadSuggestions = async (sessionId: number) => {
               </svg>
               Team
             </button>
-  
+
             <button 
               className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
               onClick={handleLogout}
@@ -572,13 +675,14 @@ const loadSuggestions = async (sessionId: number) => {
           </div>
         </div>
       </header>
-     
+    
       <div className="flex-1 flex">
         <SessionList
           sessions={sessions}
           activeSessionId={activeSessionId}
           onSelectSession={handleSelectSession}
           onCreateSession={handleCreateSession}
+          onRenameSession={handleRenameSession}  
         />
       
         <main className="flex-1 overflow-y-auto">

@@ -1058,6 +1058,7 @@ def list_user_sessions(
         "sessions": [
             {
                 "id": s.id,
+                "session_name": s.session_name,  # ✅ ADD THIS LINE
                 "project_id": s.project_id,
                 "branch": s.branch,
                 "status": s.status.value,
@@ -1067,6 +1068,8 @@ def list_user_sessions(
             for s in sessions
         ]
     }
+
+
 
 @app.post("/api/sessions/{session_id}/activate")
 def activate_session(
@@ -1121,6 +1124,7 @@ def get_session_status(
         "created_at": session.created_at.isoformat()
     }
 # Update the suggestion action endpoint to notify others
+
 @app.post("/api/suggestions/{suggestion_id}/action")
 async def suggestion_action(
     suggestion_id: int,
@@ -1139,6 +1143,20 @@ async def suggestion_action(
     
     if not s:
         raise HTTPException(status_code=404, detail="Suggestion not found")
+    
+    # ✅ NEW: Update learning pattern
+    suggestion_dict = {
+        "severity": s.severity,
+        "message": s.message,
+        "pattern_fingerprint": s.pattern_fingerprint
+    }
+    
+    crud.update_user_feedback_pattern(
+        db=db,
+        user_id=current_user.id,
+        suggestion=suggestion_dict,
+        action=payload.action  # 'accepted' or 'rejected'
+    )
 
     sess_id = s.file.session_id
     
@@ -1273,6 +1291,7 @@ async def submit_review(
 ):
     """
     Unified endpoint for submitting code reviews - supports all languages
+    NOW WITH: Error logging and pattern learning
     """
     session_id = payload.get("session_id")
     review_type = payload.get("type")
@@ -1323,9 +1342,8 @@ async def submit_review(
 
     if review_type == "file" or review_type == "snippet":
         file_name = metadata.get("fileName", "code.txt")
-        language = payload.get("language") or metadata.get("language") # Use payload or metadata
+        language = payload.get("language") or metadata.get("language")
         
-        # Auto-detect language if not provided
         if not language:
             language = detect_language_from_extension(file_name)
         
@@ -1352,7 +1370,36 @@ async def submit_review(
             lines_count=len(content.splitlines()),
             submission_id=submission.id # Ensure submission ID is passed
         )
+        from app.services.review_service import review_submission
         
+        # ✅ NEW: Call with user_id and db_session for pattern learning
+        suggestions = review_submission(
+            {
+                "type": "snippet",
+                "content": content,
+                "language": language,
+                "filename": file_name
+            },
+            user_id=current_user.id,  # ✅ ADD THIS
+            db_session=db              # ✅ ADD THIS
+        )
+        
+        # ✅ NEW: Log any API errors
+        for sug in suggestions:
+            if sug.get("is_api_error") and "error_details" in sug:
+                error_info = sug["error_details"]
+                
+                crud.log_api_error(
+                    db=db,
+                    error_type=error_info.get("error_type", "UNKNOWN"),
+                    error_code=error_info.get("error_code", 500),
+                    error_message=error_info.get("user_message", ""),
+                    technical_details=error_info.get("technical_details", ""),
+                    user_id=current_user.id,
+                    session_id=session_id,
+                    file_name=file_name,
+                    language=language
+                )
         process_review_task.delay(session_id)
         await notify_peer_reviewers_of_submission(db, session_id, current_user)
         return {
@@ -1362,7 +1409,6 @@ async def submit_review(
             "submission_id": submission.id,
             "file_id": file_blob.id
         }
-    
     # ... (rest of the /api/reviews/submit logic for repo/folder placeholders)
     elif review_type == "repo":
         try:
@@ -2529,12 +2575,12 @@ def send_team_invitation_email(email: str, leader_name: str, team_name: str) -> 
 # ============= SUGGESTION ACTION ENDPOINTS =============
 
 @app.post("/api/suggestions/{suggestion_id}/accept")
-def accept_suggestion(
+async def accept_suggestion(
     suggestion_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
-    """Accept a suggestion"""
+    """Accept a suggestion and update learning patterns"""
     suggestion = db.query(models.Suggestion).filter(
         models.Suggestion.id == suggestion_id
     ).first()
@@ -2542,52 +2588,76 @@ def accept_suggestion(
     if not suggestion:
         raise HTTPException(status_code=404, detail="Suggestion not found")
     
-    suggestion.state = models.SuggestionState.accepted
-    suggestion.user_id = current_user.id
-    suggestion.feedback_timestamp = datetime.utcnow()
-    db.commit()
+    # Apply acceptance
+    crud.apply_suggestion_action(
+        db=db,
+        suggestion_id=suggestion_id,
+        user_id=current_user.id,
+        action='accepted'
+    )
     
-    return {
-        "message": "Suggestion accepted",
-        "suggestion_id": suggestion_id,
-        "state": "accepted"
+    # ✅ UPDATE LEARNING PATTERN
+    suggestion_dict = {
+        "severity": suggestion.severity,
+        "message": suggestion.message,
+        "pattern_fingerprint": suggestion.pattern_fingerprint
     }
+    
+    crud.update_user_feedback_pattern(
+        db=db,
+        user_id=current_user.id,
+        suggestion=suggestion_dict,
+        action='accepted'
+    )
+    
+    return {"status": "accepted", "message": "Suggestion accepted and preferences updated"}
+
 
 @app.post("/api/suggestions/{suggestion_id}/reject")
-def reject_suggestion(
+async def reject_suggestion(
     suggestion_id: int,
-    payload: dict = Body(...),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    data: dict = Body(...),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
-    """Reject a suggestion with reason"""
-    reason = payload.get("reason")
-    comment = payload.get("comment")
-
+    """Reject a suggestion and learn from it"""
     suggestion = db.query(models.Suggestion).filter(
         models.Suggestion.id == suggestion_id
     ).first()
-
+    
     if not suggestion:
         raise HTTPException(status_code=404, detail="Suggestion not found")
-
-    if reason:
-        reason = reason.lower()
-
-    suggestion.state = models.SuggestionState.rejected
-    suggestion.rejection_reason = models.RejectionReason(reason) if reason else None
-    suggestion.rejection_comment = comment
-    suggestion.user_id = current_user.id
-    suggestion.feedback_timestamp = datetime.utcnow()
-    db.commit()
-
-    train_on_rejection.delay(suggestion_id, reason, current_user.id)
-
-    return {
-        "message": "Suggestion rejected",
-        "suggestion_id": suggestion_id,
-        "state": "rejected"
+    
+    # Apply rejection
+    reject_reason = data.get("reason")
+    crud.apply_suggestion_action(
+        db=db,
+        suggestion_id=suggestion_id,
+        user_id=current_user.id,
+        action='rejected',
+        reject_reason=reject_reason
+    )
+    
+    # ✅ UPDATE LEARNING PATTERN - THIS IS KEY!
+    suggestion_dict = {
+        "severity": suggestion.severity,
+        "message": suggestion.message,
+        "pattern_fingerprint": suggestion.pattern_fingerprint
     }
+    
+    crud.update_user_feedback_pattern(
+        db=db,
+        user_id=current_user.id,
+        suggestion=suggestion_dict,
+        action='rejected'
+    )
+    
+    return {
+        "status": "rejected", 
+        "message": "Suggestion rejected and preferences learned",
+        "learning_active": True
+    }
+
 
 # ============= WEBSOCKET NOTIFICATION ENDPOINTS =============
 
@@ -3407,5 +3477,97 @@ def get_global_metrics(
         },
         "severity_breakdown": severity_counts  # ✅ THIS MUST BE HERE
     }
+
+# ============================================================================
+# ✅ FEATURE 3: NEW ENDPOINT - View User's Learned Preferences
+# ============================================================================
+@app.get("/api/users/me/learning-stats")
+async def get_my_learning_stats(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get user's learned preferences and patterns.
+    Shows which suggestion types the user likes/dislikes.
+    """
+    stats = crud.get_user_learning_stats(db, current_user.id)
+    
+    return {
+        "user_id": current_user.id,
+        "learning_active": True,
+        "stats": stats
+    }
+# ============================================================================
+# ✅ FEATURE 1: SESSION RENAME ENDPOINT
+# ============================================================================
+@app.patch("/api/sessions/{session_id}/rename")
+async def rename_session_endpoint(
+    session_id: int,
+    payload: dict = Body(...),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Rename a session's display name.
+    Backend continues using session_id everywhere.
+    
+    Payload: {"name": "My Custom Session Name"}
+    """
+    # Get the session
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id,
+        models.ReviewSession.initiator_id == current_user.id  # Only owner can rename
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found or unauthorized")
+    
+    # Update display name
+    new_name = payload.get("name", "").strip()
+    session.session_name = new_name[:100] if new_name else None  # Max 100 chars or null
+    
+    db.commit()
+    db.refresh(session)
+    
+    return {
+        "id": session.id,
+        "session_name": session.session_name,
+        "message": "Session renamed successfully"
+    }
+
+
+# ============================================================================
+# ✅ FEATURE 2: ERROR METRICS ENDPOINT
+# ============================================================================
+@app.get("/api/metrics/errors")
+async def get_error_metrics_endpoint(
+    days: int = Query(30, description="Number of days to look back"),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get error metrics for the current user.
+    Returns error type breakdown for bar chart in metrics page.
+    
+    Example response:
+    {
+        "error_counts": [
+            {"error_type": "RESOURCE_EXHAUSTED", "count": 15},
+            {"error_type": "TIMEOUT", "count": 8}
+        ],
+        "total_errors": 23,
+        "period_days": 30
+    }
+    """
+    error_data = crud.get_error_metrics(db, current_user.id, days)
+    
+    total_errors = sum(e['count'] for e in error_data)
+    
+    return {
+        "error_counts": error_data,
+        "total_errors": total_errors,
+        "period_days": days
+    }
+
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="localhost", port=8000, reload=True)
