@@ -386,7 +386,8 @@ Return ONLY a valid JSON array (or empty [] if no issues):
             "suggested_code": {"type": "string"},
             "error_code": {"type": "string"}  # ✅ ADD THIS LINE!
         },
-        "required": ["line_number", "severity", "message", "explanation", "suggested_code", "error_code"]  # ✅ ADD error_code HERE!
+        "required": ["line_number", "severity", "message", "explanation", "suggested_code"]
+
     }
 },
 
