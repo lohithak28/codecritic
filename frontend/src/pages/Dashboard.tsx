@@ -504,13 +504,18 @@ const Dashboard: React.FC = () => {
   };
 
   const loadSuggestions = async (sessionId: number) => {
-    try {
-      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
-      setSuggestions(data.suggestions || []);
-    } catch (error) {
-      console.error('Failed to load suggestions:', error);
-    }
-  };
+  try {
+    const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
+    console.log("📦 Loaded suggestions:", data.suggestions);  // ✅ ADD THIS
+    data.suggestions.forEach((s: Suggestion) => {
+      console.log(`Suggestion ${s.id}: severity=${s.severity}, error_code=${s.error_code}`);  // ✅ ADD THIS
+    });
+    setSuggestions(data.suggestions || []);
+  } catch (error) {
+    console.error('Failed to load suggestions:', error);
+  }
+};
+
 
   const handleCreateSession = async () => {
     try {
