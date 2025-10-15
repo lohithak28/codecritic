@@ -931,3 +931,27 @@ def get_user_learning_stats(db: Session, user_id: int):
             for p in patterns
         ]
     }
+def get_session_suggestions(db, session_id: int):
+    """Get suggestions with error_code inferred if missing."""
+    suggestions = db.query(models.Suggestion).filter(
+        models.Suggestion.session_id == session_id
+    ).all()
+    
+    # ✅ POST-PROCESS: Infer error_code if None/null
+    for sug in suggestions:
+        if not sug.error_code:
+            # Infer from message
+            message_lower = sug.message.lower() if sug.message else ""
+            
+            if any(word in message_lower for word in ['parenthes', 'syntax', 'compile']):
+                sug.error_code = 'SYNTAX_ERROR'
+            elif any(word in message_lower for word in ['division', 'zero', 'divisor']):
+                sug.error_code = 'DIVISION_BY_ZERO'
+            elif any(word in message_lower for word in ['index', 'bounds', 'array']):
+                sug.error_code = 'INDEX_ERROR'
+            elif sug.severity == 'error':
+                sug.error_code = 'RUNTIME_ERROR'
+            else:
+                sug.error_code = 'CODE_SMELL'
+    
+    return suggestions
