@@ -1840,11 +1840,36 @@ async def get_suggestions_with_reviewers(
     
     result = []
     for sug in suggestions:
+        # ✅ INFER ERROR_CODE IF MISSING
+        error_code = sug.error_code
+        if not error_code or error_code == "undefined":
+            message_lower = (sug.message or "").lower()
+            
+            if any(word in message_lower for word in ['parenthes', 'syntax', 'compile']):
+                error_code = 'SYNTAX_ERROR'
+            elif any(word in message_lower for word in ['division', 'zero', 'divisor', 'arithmeticexception']):
+                error_code = 'DIVISION_BY_ZERO'
+            elif any(word in message_lower for word in ['index', 'bounds', 'arrayindexoutofbounds', 'array']):
+                error_code = 'INDEX_ERROR'
+            elif any(word in message_lower for word in ['null', 'nullpointer']):
+                error_code = 'NULL_POINTER'
+            elif any(word in message_lower for word in ['memory leak', 'resource leak']):
+                error_code = 'MEMORY_LEAK'
+            elif any(word in message_lower for word in ['security', 'injection', 'xss']):
+                error_code = 'SECURITY_ISSUE'
+            elif sug.severity == 'error':
+                error_code = 'RUNTIME_ERROR'
+            elif sug.severity == 'warning':
+                error_code = 'CODE_SMELL'
+            else:
+                error_code = 'STYLE_ISSUE'
+        
         sug_data = {
             "id": sug.id,
             "line_number": sug.line_number,
             "message": sug.message,
             "severity": sug.severity,
+            "error_code": error_code,  # ✅ ADD THIS LINE
             "state": sug.state.value,
             "original_code": sug.original_code,
             "suggested_code": sug.suggested_code,
@@ -1872,6 +1897,7 @@ async def get_suggestions_with_reviewers(
         result.append(sug_data)
     
     return {"suggestions": result}
+
 
 
 @app.get("/api/sessions/{session_id}/can-access")
