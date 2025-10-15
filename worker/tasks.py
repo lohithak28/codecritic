@@ -38,12 +38,7 @@ def process_review_task(self, session_id: int):
     from app.database import SessionLocal
     from app import crud, models
     
-    # Force reload BOTH modules
-    import importlib
-    from app import gemini_client
-    from app.services import review_service
-    importlib.reload(gemini_client)
-    importlib.reload(review_service)  # ADD THIS LINE
+    
     
     # Now import the function after reload
     from app.services.review_service import review_submission
