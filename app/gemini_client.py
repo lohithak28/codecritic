@@ -455,26 +455,24 @@ Return ONLY a valid JSON array (or empty [] if no issues):
         )
         
         suggestions_data = json.loads(response.text)
-        
-        # Add metadata to each suggestion
-        # Add metadata to each suggestion
+
+        # Add metadata to each suggestion and infer missing fields
         for sug in suggestions_data:
             sug["state"] = "pending"
             sug["file"] = filename
-            sug["original_code"] = extract_snippet_from_code(code, sug["line_number"], window=2)
-    
-    # ✅ Infer error_code if Gemini didn't provide it
+            sug["original_code"] = extract_snippet_from_code(code, sug.get("line_number"), window=2)
+
+            # Infer error_code if Gemini didn't provide it
             if not sug.get("error_code"):
                 sug["error_code"] = infer_error_code_from_message(
                     sug.get("message", ""),
                     sug.get("severity", "info")
                 )
-    
-    # ✅ FEATURE 3: Generate fingerprint for pattern learning
+
+            # FEATURE 3: Generate fingerprint for pattern learning
             sug["pattern_fingerprint"] = generate_suggestion_fingerprint(sug)
 
-        
-        # ✅ FEATURE 3: Filter based on user rejection patterns
+        # FEATURE 3: Filter based on user rejection patterns
         if user_id and db_session:
             suggestions_data = filter_suggestions_by_user_patterns(
                 suggestions_data,
