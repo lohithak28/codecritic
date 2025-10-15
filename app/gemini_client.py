@@ -156,6 +156,64 @@ def categorize_suggestion(message: str) -> str:
     else:
         return 'GENERAL'
 
+def infer_error_code_from_message(message: str, severity: str) -> str:
+    """
+    Infer error_code from the suggestion message text.
+    Gemini doesn't reliably return error_code, so we extract it ourselves.
+    """
+    message_lower = message.lower()
+    
+    # Syntax and compilation errors
+    if any(word in message_lower for word in ['semicolon', 'bracket', 'paren', 'parenthes', 'syntax', 'compilation', 'compile']):
+        return 'SYNTAX_ERROR'
+    
+    # Null pointer issues
+    if any(word in message_lower for word in ['null', 'nullpointer', 'null pointer', 'null check', 'nullptr', 'none', 'undefined']):
+        return 'NULL_POINTER'
+    
+    # Division by zero
+    if any(word in message_lower for word in ['division by zero', 'divide by zero', 'divisor', '/0', 'arithmeticexception']):
+        return 'DIVISION_BY_ZERO'
+    
+    # Index errors
+    if any(word in message_lower for word in ['index', 'bounds', 'arrayindexoutofbounds', 'arr[arr.length]', 'array access']):
+        return 'INDEX_ERROR'
+    
+    # Memory and resource leaks
+    if any(word in message_lower for word in ['memory leak', 'resource leak', 'unclosed', 'not closed', 'leak']):
+        return 'MEMORY_LEAK'
+    
+    # Security issues
+    if any(word in message_lower for word in ['injection', 'xss', 'security', 'vulnerability', 'exploit', 'unsafe']):
+        return 'SECURITY_ISSUE'
+    
+    # Performance issues
+    if any(word in message_lower for word in ['performance', 'slow', 'inefficient', 'optimize', 'complexity', 'o(n']):
+        return 'PERFORMANCE_ISSUE'
+    
+    # Type errors
+    if any(word in message_lower for word in ['type mismatch', 'type error', 'wrong type', 'cast', 'casting']):
+        return 'TYPE_ERROR'
+    
+    # Logic errors
+    if any(word in message_lower for word in ['logic error', 'incorrect logic', 'wrong algorithm', 'algorithm']):
+        return 'LOGIC_ERROR'
+    
+    # Unused code
+    if any(word in message_lower for word in ['unused', 'not used', 'never used', 'redundant']):
+        return 'UNUSED_VARIABLE'
+    
+    # Concurrency issues
+    if any(word in message_lower for word in ['race condition', 'thread', 'deadlock', 'concurrent', 'synchronization']):
+        return 'CONCURRENCY_ISSUE'
+    
+    # Default based on severity
+    if severity == 'error':
+        return 'RUNTIME_ERROR'
+    elif severity == 'warning':
+        return 'CODE_SMELL'
+    else:
+        return 'STYLE_ISSUE'
 
 def generate_suggestion_fingerprint(suggestion: dict) -> str:
     """
@@ -399,12 +457,22 @@ Return ONLY a valid JSON array (or empty [] if no issues):
         suggestions_data = json.loads(response.text)
         
         # Add metadata to each suggestion
+        # Add metadata to each suggestion
         for sug in suggestions_data:
             sug["state"] = "pending"
             sug["file"] = filename
             sug["original_code"] = extract_snippet_from_code(code, sug["line_number"], window=2)
-            # ✅ FEATURE 3: Generate fingerprint for pattern learning
+    
+    # ✅ Infer error_code if Gemini didn't provide it
+            if not sug.get("error_code"):
+                sug["error_code"] = infer_error_code_from_message(
+                    sug.get("message", ""),
+                    sug.get("severity", "info")
+                )
+    
+    # ✅ FEATURE 3: Generate fingerprint for pattern learning
             sug["pattern_fingerprint"] = generate_suggestion_fingerprint(sug)
+
         
         # ✅ FEATURE 3: Filter based on user rejection patterns
         if user_id and db_session:

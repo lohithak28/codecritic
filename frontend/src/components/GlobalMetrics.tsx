@@ -38,11 +38,15 @@ const GlobalMetrics: React.FC = () => {
   const [rejectionMetrics, setRejectionMetrics] = useState<ErrorMetric[]>([]);
   const [loading, setLoading] = useState(true);
   const [rejectionLoading, setRejectionLoading] = useState(true);
+  const [acceptanceMetrics, setAcceptanceMetrics] = useState<ErrorMetric[]>([]);
+  const [acceptanceLoading, setAcceptanceLoading] = useState(true);
 
   useEffect(() => {
-    loadMetrics();
-    loadRejectionMetrics();
-  }, []);
+  loadMetrics();
+  loadRejectionMetrics();
+  loadAcceptanceMetrics();  // ✅ ADD THIS
+}, []);
+
 
   const loadMetrics = async () => {
     try {
@@ -63,6 +67,25 @@ const GlobalMetrics: React.FC = () => {
       setLoading(false);
     }
   };
+  const loadAcceptanceMetrics = async () => {
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch(`${API_URL}/api/metrics/accepted-by-error-type?days=30`, {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+
+    if (!response.ok) throw new Error('Failed to load acceptance metrics');
+
+    const data = await response.json();
+    setAcceptanceMetrics(data.acceptance_counts || []);
+  } catch (error) {
+    console.error('Error loading acceptance metrics:', error);
+  } finally {
+    setAcceptanceLoading(false);
+  }
+};
 
   const loadRejectionMetrics = async () => {
     try {
@@ -112,6 +135,13 @@ const GlobalMetrics: React.FC = () => {
     count: err.count,
     fill: getErrorColor(err.error_code || '')
   }));
+  const acceptanceBarData = acceptanceMetrics.map(err => ({
+  error_type: formatErrorType(err.error_code || ''),
+  count: err.count,
+  fill: getErrorColor(err.error_code || '')
+}));
+
+const totalAcceptances = acceptanceMetrics.reduce((sum, e) => sum + e.count, 0);
 
   const totalRejections = rejectionMetrics.reduce((sum, e) => sum + e.count, 0);
 
@@ -295,6 +325,87 @@ const GlobalMetrics: React.FC = () => {
                 </div>
                 <p className="text-gray-600 font-medium">No rejections yet!</p>
                 <p className="text-sm text-gray-500 mt-2">Start reviewing code to see rejection patterns</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+            {/* ============================================================================ */}
+      {/* ✅ ACCEPTED SUGGESTIONS BY ERROR TYPE */}
+      {/* ============================================================================ */}
+      <div>
+        <h2 className="text-2xl font-bold mb-4 text-gray-800">Accepted Suggestions by Error Type</h2>
+        <Card className="hover:shadow-lg transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-lg font-semibold text-gray-800">
+              Most Accepted Suggestion Types (Last 30 Days)
+            </CardTitle>
+            <div className="flex items-center gap-2 text-sm text-gray-600">
+              <CheckCircle className="w-4 h-4 text-green-500" />
+              <span>Total Acceptances: {totalAcceptances}</span>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {acceptanceLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+              </div>
+            ) : acceptanceBarData.length > 0 ? (
+              <>
+                <ResponsiveContainer width="100%" height={350}>
+                  <BarChart data={acceptanceBarData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis 
+                      dataKey="error_type" 
+                      angle={-45}
+                      textAnchor="end"
+                      height={120}
+                      tick={{ fill: '#6b7280', fontSize: 11 }}
+                      axisLine={{ stroke: '#9ca3af' }}
+                    />
+                    <YAxis 
+                      allowDecimals={false} 
+                      tick={{ fill: '#6b7280', fontSize: 12 }}
+                      axisLine={{ stroke: '#9ca3af' }}
+                      label={{ 
+                        value: 'Acceptance Count', 
+                        angle: -90, 
+                        position: 'insideLeft', 
+                        style: { fill: '#6b7280' } 
+                      }}
+                    />
+                    <Tooltip 
+                      contentStyle={{ 
+                        backgroundColor: '#fff', 
+                        border: '1px solid #e5e7eb', 
+                        borderRadius: '8px' 
+                      }}
+                      formatter={(value) => [`${value} acceptances`, 'Count']}
+                    />
+                    <Bar dataKey="count" radius={[8, 8, 0, 0]}>
+                      {acceptanceBarData.map((entry, index) => (
+                        <Cell key={`acceptance-cell-${index}`} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+                
+                <div className="mt-4 p-4 bg-green-50 rounded-lg">
+                  <p className="text-sm font-semibold text-green-900 mb-2">✅ Understanding Acceptance Patterns:</p>
+                  <p className="text-xs text-green-700">
+                    This chart shows which error types you accept most often. High acceptance rates for 
+                    specific types indicate they are useful for your coding practices. The system learns 
+                    from these patterns to prioritize similar helpful suggestions in the future!
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="text-center py-12">
+                <div className="inline-flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
+                  <CheckCircle className="w-8 h-8 text-green-600" />
+                </div>
+                <p className="text-gray-600 font-medium">No acceptances yet!</p>
+                <p className="text-sm text-gray-500 mt-2">Start accepting suggestions to see acceptance patterns</p>
               </div>
             )}
           </CardContent>

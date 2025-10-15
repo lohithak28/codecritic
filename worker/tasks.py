@@ -120,19 +120,21 @@ def process_review_task(self, session_id: int):
                     # Notify via WebSocket for each suggestion
                     try:
                         notify_payload = {
-                            'session_id': session_id,
-                            'suggestion': {
-                                'id': suggestion.id,
-                                'file_id': file_blob.id,
-                                'line_number': suggestion.line_number,
-                                'message': suggestion.message,
-                                'severity': suggestion.severity,
-                                'state': 'pending',
-                                'original_code': suggestion.original_code,
-                                'suggested_code': suggestion.suggested_code,
-                                'explanation': suggestion.explanation
-                            }
-                        }
+    'session_id': session_id,
+    'suggestion': {
+        'id': suggestion.id,
+        'file_id': file_blob.id,
+        'line_number': suggestion.line_number,
+        'message': suggestion.message,
+        'severity': suggestion.severity,
+        'error_code': suggestion.error_code,  # ✅ ADD THIS LINE!
+        'state': 'pending',
+        'original_code': suggestion.original_code,
+        'suggested_code': suggestion.suggested_code,
+        'explanation': suggestion.explanation
+    }
+}
+
                         requests.post(
                             f'{API_BASE_URL}/api/worker/notify-suggestion',
                             json=notify_payload,
