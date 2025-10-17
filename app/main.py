@@ -3635,6 +3635,54 @@ async def get_rejected_by_error_type(
         "rejection_counts": rejection_data,
         "total_rejections": sum(r['count'] for r in rejection_data)
     }
+@app.get("/api/metrics/accepted-by-error-type")
+async def get_accepted_suggestions_by_error_type(
+    days: int = 30,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get count of accepted suggestions grouped by error_code for the user
+    """
+    from datetime import datetime, timedelta
+    from sqlalchemy import func
+    
+    # Calculate cutoff date
+    cutoff_date = datetime.utcnow() - timedelta(days=days)
+    
+    # Get all sessions for this user
+    user_session_ids = db.query(models.ReviewSession.id).filter(
+        models.ReviewSession.initiator_id == current_user.id
+    ).subquery()
+    
+    # Query accepted suggestions grouped by error_code
+    acceptance_counts = db.query(
+        models.Suggestion.error_code,
+        func.count(models.Suggestion.id).label('count')
+    ).filter(
+        models.Suggestion.session_id.in_(user_session_ids),
+        models.Suggestion.state == models.SuggestionState.accepted,
+        models.Suggestion.feedback_timestamp >= cutoff_date,
+        models.Suggestion.error_code.isnot(None)  # Only count suggestions with error_code
+    ).group_by(
+        models.Suggestion.error_code
+    ).order_by(
+        func.count(models.Suggestion.id).desc()
+    ).all()
+    
+    # Format results
+    result = [
+        {
+            "error_code": row.error_code,
+            "count": row.count
+        }
+        for row in acceptance_counts
+    ]
+    
+    return {
+        "acceptance_counts": result,
+        "period_days": days
+    }
 
 
 if __name__ == "__main__":
