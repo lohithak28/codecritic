@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus, Download } from 'lucide-react';
+import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus, Download, Clock } from 'lucide-react';
 import { sessionAPI, submissionAPI, suggestionAPI, APIError } from '../services/api';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { SessionSidebar } from '../components/SessionSidebar';
@@ -697,82 +697,137 @@ const [languagesLoading, setLanguagesLoading] = useState(true);
                       <p className="text-gray-600">No issues found! Your code looks great.</p>
                     </div>
                   ) : (
-                    <div className="space-y-4">
-                      {suggestions.map((suggestion) => (
-                        <div
-                          key={suggestion.id}
-                          className={`border-l-4 p-4 rounded-lg ${
-                            suggestion.severity === 'error' ? 'border-red-500 bg-red-50' :
-                            suggestion.severity === 'warning' ? 'border-orange-500 bg-orange-50' :
-                            'border-blue-500 bg-blue-50'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between mb-3">
-                            <div className="flex-1">
-                              <div className="flex flex-wrap items-center gap-2 mb-2">
-                                <span className="text-sm font-medium">
-                                  Line {suggestion.line_number}
-                                </span>
-                                <span className={`text-xs px-2 py-1 rounded ${
-                                  suggestion.severity === 'error' ? 'bg-red-200 text-red-800' :
-                                  suggestion.severity === 'warning' ? 'bg-orange-200 text-orange-800' :
-                                  'bg-blue-200 text-blue-800'
-                                }`}>
-                                  {suggestion.severity}
-                                </span>
-                                {suggestion.state !== 'pending' && (
-                                  <span className={`text-xs px-2 py-1 rounded ${
-                                    suggestion.state === 'accepted' 
-                                      ? 'bg-green-200 text-green-800' 
-                                      : 'bg-red-200 text-red-800'
-                                  }`}>
-                                    {suggestion.state}
-                                  </span>
-                                )}
-                                {suggestion.owner && (
-                                  <span className="text-xs text-gray-500">
-                                    by @{suggestion.owner.username}
-                                  </span>
-                                )}
-                                {suggestion.reviewed_by && (
-                                  <span className="text-xs text-blue-600">
-                                    • reviewed by @{suggestion.reviewed_by.username}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-sm font-medium text-gray-900 mb-2">
-                                {suggestion.message}
-                              </p>
-                              {suggestion.explanation && (
-                                <p className="text-sm text-gray-600">
-                                  {suggestion.explanation}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          {suggestion.state === 'pending' && (
-                            <div className="flex gap-2 mt-4">
-                              <button
-                                onClick={() => handleAcceptSuggestion(suggestion.id)}
-                                className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white text-sm rounded hover:bg-green-700"
-                              >
-                                <ThumbsUp className="w-4 h-4" />
-                                Accept
-                              </button>
-                              <button
-                                onClick={() => handleRejectClick(suggestion.id)}
-                                className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white text-sm rounded hover:bg-red-700"
-                              >
-                                <ThumbsDown className="w-4 h-4" />
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
+  <div className="space-y-8">
+    {Object.entries(
+      suggestions.reduce<{ [key: number]: Suggestion[] }>((grouped, sug) => {
+        const fileId = sug.file_id || 0;
+        if (!grouped[fileId]) grouped[fileId] = [];
+        grouped[fileId].push(sug);
+        return grouped;
+      }, {})
+    )
+    .sort(([a], [b]) => Number(b) - Number(a))
+    .map(([fileId, fileSuggestions]) => {
+      const pendingCount = fileSuggestions.filter(s => s.state === 'pending').length;
+      const acceptedCount = fileSuggestions.filter(s => s.state === 'accepted').length;
+      const rejectedCount = fileSuggestions.filter(s => s.state === 'rejected').length;
+      
+      return (
+        <div key={fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden mb-6">
+          {/* File Header */}
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-xl font-semibold text-gray-900">
+                  File #{fileId} - {fileSuggestions.length} suggestions
+                </h3>
+              </div>
+              
+              {/* Status Badges */}
+              <div className="flex gap-3">
+                {pendingCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
+                    <Clock className="w-4 h-4" />
+                    {pendingCount} Pending
+                  </div>
+                )}
+                {acceptedCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
+                    <Check className="w-4 h-4" />
+                    {acceptedCount} Accepted
+                  </div>
+                )}
+                {rejectedCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
+                    <X className="w-4 h-4" />
+                    {rejectedCount} Rejected
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          
+          {/* Suggestions List */}
+          <div className="p-6 space-y-4 bg-white">
+            {fileSuggestions.map((suggestion) => (
+              <div
+                key={suggestion.id}
+                className={`border-l-4 p-4 rounded-lg ${
+                  suggestion.severity === 'error' ? 'border-red-500 bg-red-50' :
+                  suggestion.severity === 'warning' ? 'border-orange-500 bg-orange-50' :
+                  'border-blue-500 bg-blue-50'
+                }`}
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex-1">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className="text-sm font-medium">
+                        Line {suggestion.line_number}
+                      </span>
+                      <span className={`text-xs px-2 py-1 rounded ${
+                        suggestion.severity === 'error' ? 'bg-red-200 text-red-800' :
+                        suggestion.severity === 'warning' ? 'bg-orange-200 text-orange-800' :
+                        'bg-blue-200 text-blue-800'
+                      }`}>
+                        {suggestion.severity}
+                      </span>
+                      {suggestion.state !== 'pending' && (
+                        <span className={`text-xs px-2 py-1 rounded ${
+                          suggestion.state === 'accepted' 
+                            ? 'bg-green-200 text-green-800' 
+                            : 'bg-red-200 text-red-800'
+                        }`}>
+                          {suggestion.state}
+                        </span>
+                      )}
+                      {suggestion.owner && (
+                        <span className="text-xs text-gray-500">
+                          by @{suggestion.owner.username}
+                        </span>
+                      )}
+                      {suggestion.reviewed_by && (
+                        <span className="text-xs text-blue-600">
+                          • reviewed by @{suggestion.reviewed_by.username}
+                        </span>
+                      )}
                     </div>
-                  )}
+                    <p className="text-sm font-medium text-gray-900 mb-2">
+                      {suggestion.message}
+                    </p>
+                    {suggestion.explanation && (
+                      <p className="text-sm text-gray-600">
+                        {suggestion.explanation}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {suggestion.state === 'pending' && (
+                  <div className="flex gap-2 mt-4">
+                    <button
+                      onClick={() => handleAcceptSuggestion(suggestion.id)}
+                      className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white text-sm rounded hover:bg-green-700"
+                    >
+                      <ThumbsUp className="w-4 h-4" />
+                      Accept
+                    </button>
+                    <button
+                      onClick={() => handleRejectClick(suggestion.id)}
+                      className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white text-sm rounded hover:bg-red-700"
+                    >
+                      <ThumbsDown className="w-4 h-4" />
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    })}
+  </div>
+)}
                 </div>
               </div>
             </div>

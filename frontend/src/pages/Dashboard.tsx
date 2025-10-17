@@ -63,11 +63,12 @@ interface Suggestion {
   state: string;
   message: string;
   severity?: string;
-  error_code?: string;  // ✅ ADD THIS!
+  error_code?: string;
   original_code?: string;
   suggested_code?: string;
   explanation?: string;
   rejection_reason?: string;
+  file_id?: number;  // ✅ ADD THIS LINE
   reviewed_by?: {
     id: number;
     username: string;
@@ -75,6 +76,7 @@ interface Suggestion {
   };
   reviewed_at?: string;
 }
+
 
 
 interface CurrentUser {
@@ -446,6 +448,19 @@ const SuggestionCard: React.FC<{
 };
 
 const Dashboard: React.FC = () => {
+  const groupSuggestionsByFile = (suggestions: Suggestion[]) => {
+    const grouped = new Map<number, { fileId: number; suggestions: Suggestion[] }>();
+    
+    suggestions.forEach(sug => {
+      const fileId = sug.file_id || 0;
+      if (!grouped.has(fileId)) {
+        grouped.set(fileId, { fileId, suggestions: [] });
+      }
+      grouped.get(fileId)!.suggestions.push(sug);
+    });
+    
+    return Array.from(grouped.values()).sort((a, b) => b.fileId - a.fileId);
+  };
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
@@ -454,7 +469,7 @@ const Dashboard: React.FC = () => {
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
   const [activeTab, setActiveTab] = useState<'sessions' | 'metrics'>('sessions');
   const [invitationCount, setInvitationCount] = useState(0);
-
+  
   const showToast = (message: string, type: ToastType = 'info') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
@@ -745,20 +760,68 @@ const Dashboard: React.FC = () => {
                     <ReviewSubmission sessionId={activeSessionId} />
                     
                     {suggestions.length > 0 && (
-                      <div className="space-y-4">
-                        <h3 className="text-lg font-semibold">
-                          Suggestions ({suggestions.length})
-                        </h3>
-                        {suggestions.map((suggestion) => (
-                          <SuggestionCard
-                            key={suggestion.id}
-                            suggestion={suggestion}
-                            onAccept={handleAcceptSuggestion}
-                            onReject={handleRejectSuggestion}
-                          />
-                        ))}
-                      </div>
-                    )}
+  <div className="space-y-8">
+    <h2 className="text-2xl font-bold text-gray-900">
+      Code Review Suggestions ({suggestions.length} total)
+    </h2>
+    
+    {groupSuggestionsByFile(suggestions).map((fileGroup, index) => {
+      const pendingCount = fileGroup.suggestions.filter(s => s.state === 'pending').length;
+      const acceptedCount = fileGroup.suggestions.filter(s => s.state === 'accepted').length;
+      const rejectedCount = fileGroup.suggestions.filter(s => s.state === 'rejected').length;
+      
+      return (
+        <div key={fileGroup.fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden">
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-xl font-semibold text-gray-900">
+                  Review #{index + 1} - File #{fileGroup.fileId}
+                </h3>
+                <p className="text-sm text-gray-600 mt-1">
+                  {fileGroup.suggestions.length} suggestions
+                </p>
+              </div>
+              
+              <div className="flex gap-3">
+                {pendingCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
+                    <Clock className="w-4 h-4" />
+                    {pendingCount} Pending
+                  </div>
+                )}
+                {acceptedCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
+                    <Check className="w-4 h-4" />
+                    {acceptedCount} Accepted
+                  </div>
+                )}
+                {rejectedCount > 0 && (
+                  <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
+                    <X className="w-4 h-4" />
+                    {rejectedCount} Rejected
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          
+          <div className="p-6 space-y-4 bg-white">
+            {fileGroup.suggestions.map((suggestion) => (
+              <SuggestionCard
+                key={suggestion.id}
+                suggestion={suggestion}
+                onAccept={handleAcceptSuggestion}
+                onReject={handleRejectSuggestion}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    })}
+  </div>
+)}
+
                   </div>
                 ) : (
                   <div className="flex items-center justify-center h-full py-12">
