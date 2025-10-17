@@ -16,6 +16,7 @@ GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 genai.configure(api_key=GOOGLE_API_KEY)
 
 # Supported languages and their file extensions
+# Supported languages and their file extensions
 LANGUAGE_EXTENSIONS = {
     'python': ['.py'],
     'javascript': ['.js', '.jsx', '.mjs'],
@@ -40,7 +41,33 @@ LANGUAGE_EXTENSIONS = {
     'json': ['.json'],
     'yaml': ['.yaml', '.yml'],
     'xml': ['.xml'],
+    
+    # ✅ ADD MORE LANGUAGES HERE:
+    'dart': ['.dart'],                    # Flutter/Dart
+    'lua': ['.lua'],                      # Lua
+    'haskell': ['.hs'],                   # Haskell
+    'elixir': ['.ex', '.exs'],           # Elixir
+    'clojure': ['.clj', '.cljs'],        # Clojure
+    'ocaml': ['.ml', '.mli'],            # OCaml
+    'vim': ['.vim'],                      # VimScript
+    'powershell': ['.ps1', '.psm1'],     # PowerShell
+    'matlab': ['.m'],                     # MATLAB
+    'vhdl': ['.vhd', '.vhdl'],           # VHDL
+    'verilog': ['.v', '.vh'],            # Verilog
+    'assembly': ['.asm', '.s'],          # Assembly
+    'fortran': ['.f', '.f90', '.f95'],   # Fortran
+    'cobol': ['.cob', '.cbl'],           # COBOL
+    'lisp': ['.lisp', '.lsp'],           # Lisp
+    'scheme': ['.scm', '.ss'],           # Scheme
+    'prolog': ['.pl', '.pro'],           # Prolog
+    'erlang': ['.erl', '.hrl'],          # Erlang
+    'groovy': ['.groovy'],               # Groovy
+    'julia': ['.jl'],                    # Julia
+    'objective-c': ['.m', '.mm'],        # Objective-C
+    'solidity': ['.sol'],                # Solidity (Smart Contracts)
+    'vue': ['.vue'],                     # Vue.js
 }
+
 
 # Files/folders to ignore during review
 IGNORE_PATTERNS = [

@@ -6,7 +6,7 @@ import { SessionSidebar } from '../components/SessionSidebar';
 import { AlertCircle } from 'lucide-react';
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 type SubmissionMethod = 'snippet' | 'file' | 'folder' | 'github';
-
+import { SearchableLanguageSelect } from '../components/SearchableLanguageSelect';
 interface Suggestion {
   id: number;
   line_number: number;
@@ -81,6 +81,8 @@ export default function SubmitCode() {
   const [rejectingSuggestionId, setRejectingSuggestionId] = useState<number | null>(null);
   const [selectedReason, setSelectedReason] = useState('');
   const [rejectComment, setRejectComment] = useState('');
+  const [languages, setLanguages] = useState<Array<{value: string; label: string}>>([]);
+const [languagesLoading, setLanguagesLoading] = useState(true);
 
   const Toast = ({ message, type = 'info', onClose }: {
     message: string;
@@ -108,6 +110,27 @@ export default function SubmitCode() {
       createSession();
     }
   }, [sessions]);
+  useEffect(() => {
+  const loadSupportedLanguages = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/supported-languages`);
+      const data = await response.json();
+      setLanguages(data.languages);
+    } catch (error) {
+      console.error('Failed to load supported languages:', error);
+      // Fallback to basic languages if API fails
+      setLanguages([
+        { value: 'python', label: 'Python' },
+        { value: 'java', label: 'Java' },
+        { value: 'javascript', label: 'JavaScript' },
+      ]);
+    } finally {
+      setLanguagesLoading(false);
+    }
+  };
+
+  loadSupportedLanguages();
+}, []);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -801,12 +824,15 @@ export default function SubmitCode() {
 
                 <div className="bg-white rounded-lg shadow-lg p-8">
                   {activeMethod === 'snippet' && (
-                    <CodeSnippetForm 
-                      sessionId={sessionId} 
-                      onComplete={handleSubmissionComplete}
-                      hasPendingSuggestions={hasPendingSuggestions}
-                    />
-                  )}
+  <CodeSnippetForm 
+    sessionId={sessionId} 
+    onComplete={handleSubmissionComplete}
+    hasPendingSuggestions={hasPendingSuggestions}
+    languages={languages}
+    languagesLoading={languagesLoading}
+  />
+)}
+
                   {activeMethod === 'file' && (
                     <FileUploadForm 
                       sessionId={sessionId} 
@@ -891,11 +917,20 @@ export default function SubmitCode() {
   );
 }
 
-function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: { 
+function CodeSnippetForm({ 
+  sessionId, 
+  onComplete, 
+  hasPendingSuggestions,
+  languages,
+  languagesLoading
+}: { 
   sessionId: number | null; 
   onComplete: (code: string, sessionId: number, fileId?: number, isMultiFile?: boolean) => void;
   hasPendingSuggestions: boolean;
+  languages: Array<{value: string; label: string}>;
+  languagesLoading: boolean;
 }) {
+
   const [code, setCode] = useState('');
   const [language, setLanguage] = useState('python');
   const [loading, setLoading] = useState(false);
@@ -941,6 +976,14 @@ function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {hasPendingSuggestions && (
+    <div className="flex items-center gap-2 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+      <AlertCircle className="w-5 h-5 text-yellow-600" />
+      <p className="text-sm text-yellow-800">
+        You have pending suggestions. Review them before submitting new code.
+      </p>
+    </div>
+  )}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
           Code Snippet
@@ -954,22 +997,20 @@ function CodeSnippetForm({ sessionId, onComplete, hasPendingSuggestions }: {
           required
         />
       </div>
-
+    
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
-          Language
-        </label>
-        <select
-          value={language}
-          onChange={(e) => setLanguage(e.target.value)}
-          className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-        >
-          <option value="python">Python</option>
-          <option value="javascript">JavaScript</option>
-          <option value="typescript">TypeScript</option>
-          <option value="java">Java</option>
-        </select>
-      </div>
+  <label className="block text-sm font-medium text-gray-700 mb-2">
+    Language
+  </label>
+  <SearchableLanguageSelect
+    languages={languages}
+    value={language}
+    onChange={setLanguage}
+    disabled={languagesLoading}
+    loading={languagesLoading}
+  />
+</div>
+
 
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">

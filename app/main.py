@@ -3683,6 +3683,38 @@ async def get_accepted_suggestions_by_error_type(
         "acceptance_counts": result,
         "period_days": days
     }
+@app.get("/api/supported-languages")
+async def get_supported_languages():
+    """
+    Return list of all supported programming languages for code review.
+    This endpoint provides the language list dynamically so frontend doesn't need hardcoded values.
+    """
+    from app import gemini_client
+    
+    # Generate sorted list of languages with proper display names
+    languages = []
+    for lang_key in sorted(gemini_client.LANGUAGE_EXTENSIONS.keys()):
+        # Create user-friendly display name
+        display_name = {
+            'cpp': 'C++',
+            'csharp': 'C#',
+            'javascript': 'JavaScript',
+            'typescript': 'TypeScript',
+            'objective-c': 'Objective-C',
+            'powershell': 'PowerShell',
+            'vimscript': 'VimScript',
+        }.get(lang_key, lang_key.title())
+        
+        languages.append({
+            "value": lang_key,
+            "label": display_name,
+            "extensions": gemini_client.LANGUAGE_EXTENSIONS[lang_key]
+        })
+    
+    return {
+        "languages": languages,
+        "total_count": len(languages)
+    }
 
 
 if __name__ == "__main__":
