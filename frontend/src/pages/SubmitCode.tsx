@@ -7,16 +7,21 @@ import { AlertCircle } from 'lucide-react';
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 type SubmissionMethod = 'snippet' | 'file' | 'folder' | 'github';
 import { SearchableLanguageSelect } from '../components/SearchableLanguageSelect';
+
+
 interface Suggestion {
   id: number;
-  line_number: number;
+  line_number?: number;
   message: string;
-  severity: string;
+  severity?: string;
+  error_code?: string;  // ✅ ADDED
   suggested_code?: string;
   original_code?: string;
   explanation?: string;
   state: string;
   file_id?: number;
+  submission_id?: number;  // ✅ ADDED
+  created_at?: string;  // ✅ ADDED
   owner?: {
     id: number;
     username: string;
@@ -26,6 +31,7 @@ interface Suggestion {
     username: string;
   };
 }
+
 
 interface User {
   id: number;
@@ -83,7 +89,7 @@ export default function SubmitCode() {
   const [rejectComment, setRejectComment] = useState('');
   const [languages, setLanguages] = useState<Array<{value: string; label: string}>>([]);
 const [languagesLoading, setLanguagesLoading] = useState(true);
-
+const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(null); // ✅ ADD THIS LINE
   const Toast = ({ message, type = 'info', onClose }: {
     message: string;
     type?: 'info' | 'success' | 'error';
@@ -190,18 +196,50 @@ const [languagesLoading, setLanguagesLoading] = useState(true);
     setSingleFileModifiedCode(null);
   };
 
-  const handleSubmissionComplete = async (code: string, newSessionId: number, fileId?: number, isMultiFile: boolean = false) => {
-    setSubmittedCode(code);
-    setSessionId(newSessionId);
-    setIsMultiFileSubmission(isMultiFile);
-    setLoading(true);
-    setShowResults(true);
-    setSuggestions([]);
-    setFileReviews([]);
-    setSingleFileModifiedCode(null);
-    
-    setTimeout(() => pollForSuggestions(newSessionId, fileId), 2000);
-  };
+  const handleSubmissionComplete = async (
+  code: string,
+  newSessionId: number,
+  fileId?: number,
+  isMultiFile: boolean = false
+) => {
+  setSubmittedCode(code);
+  setSessionId(newSessionId);
+  setIsMultiFileSubmission(isMultiFile);
+  setLoading(true);
+  setShowResults(true);
+  
+  // ✅ CLEAR previous data
+  setSuggestions([]);
+  setFileReviews([]);
+  setSingleFileModifiedCode(null);
+  setCurrentSubmissionId(null);  // ✅ ADDED
+  
+  console.log(`🆕 New submission - fileId: ${fileId}`);
+  
+  // Get submission_id from backend
+  if (fileId) {
+    try {
+      const token = localStorage.getItem('token');
+      const fileResponse = await fetch(`${API_URL}/api/sessions/${newSessionId}/code`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      
+      if (fileResponse.ok) {
+        const fileData = await fileResponse.json();
+        const currentFile = fileData.files.find((f: any) => f.id === fileId);
+        if (currentFile?.submission_id) {
+          setCurrentSubmissionId(currentFile.submission_id);
+          console.log(`✅ Tracking submission_id: ${currentFile.submission_id}`);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to get submission_id:', error);
+    }
+  }
+  
+  setTimeout(() => pollForSuggestions(newSessionId, fileId), 2000);
+};
+
 
   const getModifiedCodeForSingleFile = async (sid: number, fileId: number, currentSuggestions: Suggestion[]) => {
     try {
@@ -240,56 +278,51 @@ const [languagesLoading, setLanguagesLoading] = useState(true);
     }
   };
 
-  const pollForSuggestions = async (sid: number, fileId?: number, attempts = 0) => {
+  const pollForSuggestions = async (sid: number, fileId?: number, attempts: number = 0) => {
   try {
-    // Try to get session status
-    let sessionStatus = 'active';
-    try {
-      const statusResponse = await fetch(`${API_URL}/api/sessions/${sid}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-      });
-      
-      if (statusResponse.ok) {
-        const statusData = await statusResponse.json();
-        sessionStatus = statusData.status;
-        console.log(`Session ${sid} status: ${sessionStatus}`);
-      }
-    } catch (statusError) {
-      console.warn('Could not fetch session status:', statusError);
-    }
-
     // Get suggestions
     const response = await sessionAPI.getSuggestions(sid);
-    console.log(`Attempt ${attempts}: Found ${response.length} suggestions`);
-
-    // Update UI with current suggestions
-    if (response.length > 0) {
+    console.log(`📦 Attempt ${attempts}: Found ${response.length} total suggestions`);
+    
+    // ✅ FILTER by current submission_id if available
+    let filteredSuggestions = response;
+    
+    if (currentSubmissionId) {
+      filteredSuggestions = response.filter((s: Suggestion) => 
+        s.submission_id === currentSubmissionId
+      );
+      console.log(`✅ Filtered to ${filteredSuggestions.length} suggestions for submission ${currentSubmissionId}`);
+    } else if (fileId) {
+      // Fallback: filter by file_id
+      filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
+      console.log(`✅ Filtered to ${filteredSuggestions.length} suggestions for file ${fileId}`);
+    }
+    
+    // Update UI
+    if (filteredSuggestions.length > 0) {
       if (isMultiFileSubmission) {
-        await groupSuggestionsByFile(sid, response);
+        await groupSuggestionsByFile(sid, filteredSuggestions);
       } else {
-        const filtered = fileId ? response.filter(s => s.file_id === fileId) : response;
-        setSuggestions(filtered);
-        
-        if (filtered.length > 0 && fileId) {
-          await getModifiedCodeForSingleFile(sid, fileId, filtered);
+        setSuggestions(filteredSuggestions);
+        if (filteredSuggestions.length > 0 && fileId) {
+          await getModifiedCodeForSingleFile(sid, fileId, filteredSuggestions);
         }
       }
-    }
-
-    // Stop polling if completed or max attempts
-    if (sessionStatus === 'completed' || sessionStatus === 'COMPLETED') {
-      console.log('✅ Session completed');
-      setLoading(false);
-    } else if (attempts >= 30) {
-      console.log('⚠️ Max polling attempts reached');
-      setLoading(false);
-      setToast({
-        message: 'Review is taking longer than expected. Results shown so far.',
-        type: 'info'
-      });
     } else {
-      // Continue polling
+      // ✅ FIX: Only show "no issues" if we've waited long enough
+      if (attempts >= 5) {
+        setSuggestions([]);
+        setLoading(false);
+        console.log('✅ No issues found for this submission');
+        return;
+      }
+    }
+    
+    // Continue polling if needed
+    if (attempts < 30) {
       setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
+    } else {
+      setLoading(false);
     }
   } catch (error) {
     console.error('Polling error:', error);
@@ -300,6 +333,7 @@ const [languagesLoading, setLanguagesLoading] = useState(true);
     }
   }
 };
+
 
   const groupSuggestionsByFile = async (sid: number, allSuggestions: Suggestion[]) => {
     try {
@@ -764,13 +798,19 @@ const [languagesLoading, setLanguagesLoading] = useState(true);
                       <span className="text-sm font-medium">
                         Line {suggestion.line_number}
                       </span>
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        suggestion.severity === 'error' ? 'bg-red-200 text-red-800' :
-                        suggestion.severity === 'warning' ? 'bg-orange-200 text-orange-800' :
-                        'bg-blue-200 text-blue-800'
-                      }`}>
-                        {suggestion.severity}
-                      </span>
+                      {/* In your suggestion rendering section */}
+<span className={`text-xs px-2 py-1 rounded font-mono ${
+  suggestion.severity === 'error' ? 'bg-red-200 text-red-800' :
+  suggestion.severity === 'warning' ? 'bg-orange-200 text-orange-800' :
+  'bg-blue-200 text-blue-800'
+}`}>
+  {/* ✅ Show error_code for errors, severity for others */}
+  {suggestion.severity === 'error' && suggestion.error_code
+    ? suggestion.error_code
+    : (suggestion.severity || 'INFO').toUpperCase()
+  }
+</span>
+
                       {suggestion.state !== 'pending' && (
                         <span className={`text-xs px-2 py-1 rounded ${
                           suggestion.state === 'accepted' 

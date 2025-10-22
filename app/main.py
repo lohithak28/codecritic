@@ -1090,10 +1090,87 @@ def activate_session(
 
 # ============= SUGGESTIONS & WEBSOCKET ENDPOINTS =============
 
-@app.get("/api/sessions/{session_id}/suggestions", response_model=list[schemas.SuggestionOut])
-def list_suggestions(session_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    s = crud.get_suggestions_for_session(db, session_id)
-    return s
+@app.get("/api/sessions/{session_id}/suggestions")
+async def get_suggestions(
+    session_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get suggestions for a session"""
+    
+    # Verify session exists
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # Check access
+    is_owner = session.initiator_id == current_user.id
+    is_peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if not is_owner and not is_peer:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Get all suggestions
+    suggestions = db.query(models.Suggestion).filter(
+        models.Suggestion.session_id == session_id
+    ).all()
+    
+    result = []
+    for sug in suggestions:
+        # ✅ FIX: Get submission_id from FileBlob
+        file = db.query(models.FileBlob).filter(
+            models.FileBlob.id == sug.file_id
+        ).first()
+        
+        submission_id = file.submission_id if file else None
+        
+        # Infer error_code if missing
+        error_code = sug.error_code
+        if not error_code or error_code == "undefined":
+            message_lower = (sug.message or "").lower()
+            if any(word in message_lower for word in ["parenthes", "syntax", "compile"]):
+                error_code = "SYNTAX_ERROR"
+            elif any(word in message_lower for word in ["division", "zero", "divisor", "arithmeticexception"]):
+                error_code = "DIVISION_BY_ZERO"
+            elif any(word in message_lower for word in ["index", "bounds", "arrayindexoutofbounds", "array"]):
+                error_code = "INDEX_ERROR"
+            elif any(word in message_lower for word in ["null", "nullpointer"]):
+                error_code = "NULL_POINTER"
+            elif any(word in message_lower for word in ["memory leak", "resource leak"]):
+                error_code = "MEMORY_LEAK"
+            elif any(word in message_lower for word in ["security", "injection", "xss"]):
+                error_code = "SECURITY_ISSUE"
+            elif sug.severity == "error":
+                error_code = "RUNTIME_ERROR"
+            elif sug.severity == "warning":
+                error_code = "CODE_SMELL"
+            else:
+                error_code = "STYLE_ISSUE"
+        
+        result.append({
+            "id": sug.id,
+            "line_number": sug.line_number,
+            "message": sug.message,
+            "severity": sug.severity,
+            "error_code": error_code,  # ✅ ADDED
+            "suggested_code": sug.suggested_code,
+            "original_code": sug.original_code,
+            "explanation": sug.explanation,
+            "state": sug.state.value,
+            "file_id": sug.file_id,
+            "submission_id": submission_id,  # ✅ ADDED
+            "created_at": sug.created_at.isoformat()  # ✅ ADDED
+        })
+    
+    return result
+
 @app.get("/api/sessions/{session_id}")
 def get_session_status(
     session_id: int,
@@ -1811,10 +1888,9 @@ async def get_suggestions_with_reviewers(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """
-    Get suggestions for session with reviewer information
-    """
-    # Verify access
+    """Get suggestions for session with reviewer information"""
+    
+    # Verify session exists
     session = db.query(models.ReviewSession).filter(
         models.ReviewSession.id == session_id
     ).first()
@@ -1833,48 +1909,57 @@ async def get_suggestions_with_reviewers(
     if not is_owner and not is_peer:
         raise HTTPException(status_code=403, detail="Access denied")
     
-    # Get suggestions with reviewer info
+    # Get all suggestions for this session
     suggestions = db.query(models.Suggestion).filter(
         models.Suggestion.session_id == session_id
     ).all()
     
     result = []
     for sug in suggestions:
-        # ✅ INFER ERROR_CODE IF MISSING
+        # ✅ FIX 1: Get submission_id from FileBlob
+        file = db.query(models.FileBlob).filter(
+            models.FileBlob.id == sug.file_id
+        ).first()
+        
+        submission_id = file.submission_id if file else None
+        
+        # Infer error_code if missing (existing logic)
         error_code = sug.error_code
         if not error_code or error_code == "undefined":
             message_lower = (sug.message or "").lower()
-            
-            if any(word in message_lower for word in ['parenthes', 'syntax', 'compile']):
-                error_code = 'SYNTAX_ERROR'
-            elif any(word in message_lower for word in ['division', 'zero', 'divisor', 'arithmeticexception']):
-                error_code = 'DIVISION_BY_ZERO'
-            elif any(word in message_lower for word in ['index', 'bounds', 'arrayindexoutofbounds', 'array']):
-                error_code = 'INDEX_ERROR'
-            elif any(word in message_lower for word in ['null', 'nullpointer']):
-                error_code = 'NULL_POINTER'
-            elif any(word in message_lower for word in ['memory leak', 'resource leak']):
-                error_code = 'MEMORY_LEAK'
-            elif any(word in message_lower for word in ['security', 'injection', 'xss']):
-                error_code = 'SECURITY_ISSUE'
-            elif sug.severity == 'error':
-                error_code = 'RUNTIME_ERROR'
-            elif sug.severity == 'warning':
-                error_code = 'CODE_SMELL'
+            if any(word in message_lower for word in ["parenthes", "syntax", "compile"]):
+                error_code = "SYNTAX_ERROR"
+            elif any(word in message_lower for word in ["division", "zero", "divisor", "arithmeticexception"]):
+                error_code = "DIVISION_BY_ZERO"
+            elif any(word in message_lower for word in ["index", "bounds", "arrayindexoutofbounds", "array"]):
+                error_code = "INDEX_ERROR"
+            elif any(word in message_lower for word in ["null", "nullpointer"]):
+                error_code = "NULL_POINTER"
+            elif any(word in message_lower for word in ["memory leak", "resource leak"]):
+                error_code = "MEMORY_LEAK"
+            elif any(word in message_lower for word in ["security", "injection", "xss"]):
+                error_code = "SECURITY_ISSUE"
+            elif sug.severity == "error":
+                error_code = "RUNTIME_ERROR"
+            elif sug.severity == "warning":
+                error_code = "CODE_SMELL"
             else:
-                error_code = 'STYLE_ISSUE'
+                error_code = "STYLE_ISSUE"
         
+        # ✅ FIX 2: Build suggestion data with submission_id and file_id
         sug_data = {
             "id": sug.id,
             "line_number": sug.line_number,
             "message": sug.message,
             "severity": sug.severity,
-            "error_code": error_code,  # ✅ ADD THIS LINE
+            "error_code": error_code,
             "state": sug.state.value,
             "original_code": sug.original_code,
             "suggested_code": sug.suggested_code,
             "explanation": sug.explanation,
-            "created_at": sug.created_at.isoformat()
+            "created_at": sug.created_at.isoformat(),
+            "file_id": sug.file_id,           # ✅ ADDED
+            "submission_id": submission_id     # ✅ ADDED
         }
         
         # Add reviewer info if reviewed
@@ -1882,6 +1967,7 @@ async def get_suggestions_with_reviewers(
             reviewer = db.query(models.User).filter(
                 models.User.id == sug.user_id
             ).first()
+            
             if reviewer:
                 sug_data["reviewed_by"] = {
                     "id": reviewer.id,
@@ -1897,7 +1983,6 @@ async def get_suggestions_with_reviewers(
         result.append(sug_data)
     
     return {"suggestions": result}
-
 
 
 @app.get("/api/sessions/{session_id}/can-access")
@@ -2123,18 +2208,42 @@ def get_session_code(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
+    """Get all code files for a session"""
+    
+    # Verify access
+    session = db.query(models.ReviewSession).filter(
+        models.ReviewSession.id == session_id
+    ).first()
+    
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    is_owner = session.initiator_id == current_user.id
+    is_peer = db.query(models.PeerReviewer).filter(
+        models.PeerReviewer.session_id == session_id,
+        models.PeerReviewer.user_id == current_user.id,
+        models.PeerReviewer.status == "accepted"
+    ).first()
+    
+    if not is_owner and not is_peer:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Get all files
     files = db.query(models.FileBlob).filter(
         models.FileBlob.session_id == session_id
-    ).all()
+    ).order_by(models.FileBlob.id.desc()).all()
     
     return {
         "files": [{
             "id": f.id,
             "path": f.path,
             "content": f.content,
-            "language": f.language
+            "language": f.language,
+            "submission_id": f.submission_id,  # ✅ ADDED
+            "created_at": f.created_at.isoformat() if hasattr(f, 'created_at') else None  # ✅ ADDED
         } for f in files]
     }
+
 @app.delete("/api/sessions/{session_id}")
 def delete_session(
     session_id: int,

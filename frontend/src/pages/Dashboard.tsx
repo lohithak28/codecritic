@@ -9,10 +9,13 @@ import { PeerInviteDialog } from './Invitations';
 import { invitationAPI } from '../services/api';
 import GlobalMetrics from '../components/GlobalMetrics';
 
+
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const API_BASE_URL = `${API_URL}/api`;
 
+
 const getAuthToken = (): string | null => localStorage.getItem('token');
+
 
 const authFetch = async (url: string, options: RequestInit = {}) => {
   const token = getAuthToken();
@@ -33,15 +36,19 @@ const authFetch = async (url: string, options: RequestInit = {}) => {
     throw new Error('Unauthorized');
   }
 
+
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
     throw new Error(error.detail || 'Request failed');
   }
 
+
   return response.json();
 };
 
+
 type ToastType = 'info' | 'success' | 'error';
+
 
 interface ToastProps {
   message: string;
@@ -49,14 +56,17 @@ interface ToastProps {
   onClose: () => void;
 }
 
+
 interface Session {
   id: number;
-  session_name?: string | null;  // ✅ FEATURE 1: Added
+  session_name?: string | null;
   created_at: string;
   is_active?: boolean;
   status?: string;
 }
 
+
+// ✅ FIXED: Added submission_id and created_at
 interface Suggestion {
   id: number;
   line_number?: number;
@@ -68,7 +78,9 @@ interface Suggestion {
   suggested_code?: string;
   explanation?: string;
   rejection_reason?: string;
-  file_id?: number;  // ✅ ADD THIS LINE
+  file_id?: number;
+  submission_id?: number;  // ✅ ADDED
+  created_at?: string;     // ✅ ADDED
   reviewed_by?: {
     id: number;
     username: string;
@@ -78,13 +90,13 @@ interface Suggestion {
 }
 
 
-
 interface CurrentUser {
   id: number;
   email?: string;
   username?: string;
   name?: string;
 }
+
 
 const REJECTION_REASONS = [
   { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
@@ -96,6 +108,7 @@ const REJECTION_REASONS = [
   { value: 'context_missing', label: 'Missing Context' },
   { value: 'false_positive', label: 'False Positive' },
 ];
+
 
 const Toast: React.FC<ToastProps> = ({ message, type = 'info', onClose }) => (
   <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg ${
@@ -109,24 +122,24 @@ const Toast: React.FC<ToastProps> = ({ message, type = 'info', onClose }) => (
   </div>
 );
 
-// ============================================================================
-// ✅ FEATURE 1: SESSION LIST WITH RENAME FUNCTIONALITY
-// ============================================================================
+
 const SessionList: React.FC<{
   sessions: Session[];
   activeSessionId: number | null;
   onSelectSession: (id: number) => void;
   onCreateSession: () => void;
-  onRenameSession: (id: number, newName: string) => void;  // ✅ NEW
+  onRenameSession: (id: number, newName: string) => void;
 }> = ({ sessions, activeSessionId, onSelectSession, onCreateSession, onRenameSession }) => {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
+
 
   const handleStartEdit = (session: Session, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingId(session.id);
     setEditName(session.session_name || `Session ${String(session.id).slice(0, 8)}`);
   };
+
 
   const handleSaveRename = async (sessionId: number, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -139,11 +152,13 @@ const SessionList: React.FC<{
     setEditingId(null);
   };
 
+
   const handleCancelEdit = (e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingId(null);
     setEditName("");
   };
+
 
   const handleKeyDown = (e: React.KeyboardEvent, sessionId: number) => {
     if (e.key === 'Enter') {
@@ -159,6 +174,7 @@ const SessionList: React.FC<{
     }
   };
 
+
   return (
     <div className="w-64 border-r border-gray-200 bg-white p-4 flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -168,6 +184,7 @@ const SessionList: React.FC<{
           New
         </Button>
       </div>
+
 
       <div className="flex-1 overflow-y-auto space-y-2">
         {sessions.length === 0 ? (
@@ -186,7 +203,6 @@ const SessionList: React.FC<{
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 min-w-0">
                   {editingId === session.id ? (
-                    // ✅ EDIT MODE
                     <div className="flex items-center gap-1 mb-2" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="text"
@@ -213,7 +229,6 @@ const SessionList: React.FC<{
                       </button>
                     </div>
                   ) : (
-                    // ✅ VIEW MODE
                     <div className="flex items-center gap-2 mb-1">
                       <p className="text-sm font-medium truncate flex-1">
                         {session.session_name || `Session ${String(session.id).slice(0, 8)}`}
@@ -247,6 +262,7 @@ const SessionList: React.FC<{
   );
 };
 
+
 const ReviewSubmission: React.FC<{ sessionId: number | null }> = ({ sessionId }) => {
   const navigate = useNavigate();
   
@@ -273,6 +289,7 @@ const ReviewSubmission: React.FC<{ sessionId: number | null }> = ({ sessionId })
   );
 };
 
+
 const SuggestionCard: React.FC<{
   suggestion: Suggestion;
   onAccept: (id: number) => void;
@@ -281,6 +298,7 @@ const SuggestionCard: React.FC<{
   const [showRejectDropdown, setShowRejectDropdown] = useState(false);
   const [selectedReason, setSelectedReason] = useState('');
 
+
   const handleReject = () => {
     if (selectedReason) {
       onReject(suggestion.id, selectedReason);
@@ -288,6 +306,7 @@ const SuggestionCard: React.FC<{
       setSelectedReason('');
     }
   };
+
 
   return (
     <Card>
@@ -300,39 +319,34 @@ const SuggestionCard: React.FC<{
                 ID: {String(suggestion.id).slice(0, 8)}
               </span>
               {suggestion.line_number && (
-  <Badge variant="outline" className="text-xs">
-    Line {suggestion.line_number}
-  </Badge>
-)}
+                <Badge variant="outline" className="text-xs">
+                  Line {suggestion.line_number}
+                </Badge>
+              )}
 
-{/* ✅ SMART BADGE: Show error_code for errors, severity for others */}
-{suggestion.severity && (
-  <Badge
-    variant={
-      suggestion.severity === 'error' ? 'destructive' :
-      suggestion.severity === 'warning' ? 'default' : 'secondary'
-    }
-    className="text-xs font-mono"
-  >
-    {/* ✅ If error, show error_code; otherwise show severity */}
-    {suggestion.severity === 'error' && suggestion.error_code
-      ? suggestion.error_code
-      : suggestion.severity.toUpperCase()
-    }
-  </Badge>
-)}
+              {suggestion.severity && (
+                <Badge
+                  variant={
+                    suggestion.severity === 'error' ? 'destructive' :
+                    suggestion.severity === 'warning' ? 'default' : 'secondary'
+                  }
+                  className="text-xs font-mono"
+                >
+                  {suggestion.severity === 'error' && suggestion.error_code
+                    ? suggestion.error_code
+                    : suggestion.severity.toUpperCase()
+                  }
+                </Badge>
+              )}
 
-{/* Show state badge */}
-<Badge
-  variant={
-    suggestion.state === 'accepted' ? 'default' :
-    suggestion.state === 'rejected' ? 'destructive' : 'secondary'
-  }
->
-  {suggestion.state}
-</Badge>
-
-
+              <Badge
+                variant={
+                  suggestion.state === 'accepted' ? 'default' :
+                  suggestion.state === 'rejected' ? 'destructive' : 'secondary'
+                }
+              >
+                {suggestion.state}
+              </Badge>
               
               {suggestion.reviewed_by && (
                 <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
@@ -447,20 +461,35 @@ const SuggestionCard: React.FC<{
   );
 };
 
+
 const Dashboard: React.FC = () => {
-  const groupSuggestionsByFile = (suggestions: Suggestion[]) => {
-    const grouped = new Map<number, { fileId: number; suggestions: Suggestion[] }>();
+  // ✅ FIXED: Use groupSuggestionsBySubmission instead of groupSuggestionsByFile
+  const groupSuggestionsBySubmission = (suggestions: Suggestion[]) => {
+    const grouped = new Map<number, { 
+      submissionId: number; 
+      fileId: number;
+      suggestions: Suggestion[];
+      timestamp: string;
+    }>();
     
     suggestions.forEach(sug => {
+      const submissionId = sug.submission_id || sug.file_id || 0;
       const fileId = sug.file_id || 0;
-      if (!grouped.has(fileId)) {
-        grouped.set(fileId, { fileId, suggestions: [] });
+      
+      if (!grouped.has(submissionId)) {
+        grouped.set(submissionId, { 
+          submissionId,
+          fileId,
+          suggestions: [],
+          timestamp: sug.created_at || new Date().toISOString()
+        });
       }
-      grouped.get(fileId)!.suggestions.push(sug);
+      grouped.get(submissionId)!.suggestions.push(sug);
     });
     
-    return Array.from(grouped.values()).sort((a, b) => b.fileId - a.fileId);
+    return Array.from(grouped.values()).sort((a, b) => b.submissionId - a.submissionId);
   };
+
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
@@ -518,19 +547,30 @@ const Dashboard: React.FC = () => {
     }
   };
 
+  // ✅ FIXED: Show only latest submission
   const loadSuggestions = async (sessionId: number) => {
-  try {
-    const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
-    console.log("📦 Loaded suggestions:", data.suggestions);  // ✅ ADD THIS
-    data.suggestions.forEach((s: Suggestion) => {
-      console.log(`Suggestion ${s.id}: severity=${s.severity}, error_code=${s.error_code}`);  // ✅ ADD THIS
-    });
-    setSuggestions(data.suggestions || []);
-  } catch (error) {
-    console.error('Failed to load suggestions:', error);
-  }
-};
-
+    try {
+      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
+      console.log("📦 Loaded suggestions:", data.suggestions);
+      
+      if (data.suggestions && data.suggestions.length > 0) {
+        const groupedBySubmission = groupSuggestionsBySubmission(data.suggestions);
+        
+        if (groupedBySubmission.length > 0) {
+          const latestSubmission = groupedBySubmission[0];
+          setSuggestions(latestSubmission.suggestions);
+          console.log(`✅ Dashboard showing latest submission #${latestSubmission.submissionId} (${latestSubmission.suggestions.length} suggestions)`);
+        } else {
+          setSuggestions([]);
+        }
+      } else {
+        setSuggestions([]);
+      }
+    } catch (error) {
+      console.error('Failed to load suggestions:', error);
+      setSuggestions([]);
+    }
+  };
 
   const handleCreateSession = async () => {
     try {
@@ -552,9 +592,6 @@ const Dashboard: React.FC = () => {
     setActiveSessionId(sessionId);
   };
 
-  // ============================================================================
-  // ✅ FEATURE 1: HANDLE SESSION RENAME
-  // ============================================================================
   const handleRenameSession = async (sessionId: number, newName: string) => {
     try {
       await authFetch(`${API_BASE_URL}/sessions/${sessionId}/rename`, {
@@ -562,7 +599,6 @@ const Dashboard: React.FC = () => {
         body: JSON.stringify({ name: newName }),
       });
       
-      // Update local state
       setSessions(prev =>
         prev.map(s => s.id === sessionId ? { ...s, session_name: newName } : s)
       );
@@ -759,69 +795,61 @@ const Dashboard: React.FC = () => {
                   <div className="space-y-6">
                     <ReviewSubmission sessionId={activeSessionId} />
                     
+                    {/* ✅ FIXED: Now displaying latest submission only */}
                     {suggestions.length > 0 && (
-  <div className="space-y-8">
-    <h2 className="text-2xl font-bold text-gray-900">
-      Code Review Suggestions ({suggestions.length} total)
-    </h2>
-    
-    {groupSuggestionsByFile(suggestions).map((fileGroup, index) => {
-      const pendingCount = fileGroup.suggestions.filter(s => s.state === 'pending').length;
-      const acceptedCount = fileGroup.suggestions.filter(s => s.state === 'accepted').length;
-      const rejectedCount = fileGroup.suggestions.filter(s => s.state === 'rejected').length;
-      
-      return (
-        <div key={fileGroup.fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden">
-          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xl font-semibold text-gray-900">
-                  Review #{index + 1} - File #{fileGroup.fileId}
-                </h3>
-                <p className="text-sm text-gray-600 mt-1">
-                  {fileGroup.suggestions.length} suggestions
-                </p>
-              </div>
-              
-              <div className="flex gap-3">
-                {pendingCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
-                    <Clock className="w-4 h-4" />
-                    {pendingCount} Pending
-                  </div>
-                )}
-                {acceptedCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                    <Check className="w-4 h-4" />
-                    {acceptedCount} Accepted
-                  </div>
-                )}
-                {rejectedCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-                    <X className="w-4 h-4" />
-                    {rejectedCount} Rejected
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          
-          <div className="p-6 space-y-4 bg-white">
-            {fileGroup.suggestions.map((suggestion) => (
-              <SuggestionCard
-                key={suggestion.id}
-                suggestion={suggestion}
-                onAccept={handleAcceptSuggestion}
-                onReject={handleRejectSuggestion}
-              />
-            ))}
-          </div>
-        </div>
-      );
-    })}
-  </div>
-)}
-
+                      <div className="space-y-8">
+                        <h2 className="text-2xl font-bold text-gray-900">
+                          Latest Submission Review ({suggestions.length} suggestion{suggestions.length !== 1 ? 's' : ''})
+                        </h2>
+                        
+                        <div className="border-2 border-gray-200 rounded-xl overflow-hidden">
+                          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h3 className="text-xl font-semibold text-gray-900">
+                                  Current Review
+                                </h3>
+                                <p className="text-sm text-gray-600 mt-1">
+                                  {suggestions.length} suggestion{suggestions.length !== 1 ? 's' : ''} found
+                                </p>
+                              </div>
+                              
+                              <div className="flex gap-3">
+                                {suggestions.filter(s => s.state === 'pending').length > 0 && (
+                                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
+                                    <Clock className="w-4 h-4" />
+                                    {suggestions.filter(s => s.state === 'pending').length} Pending
+                                  </div>
+                                )}
+                                {suggestions.filter(s => s.state === 'accepted').length > 0 && (
+                                  <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
+                                    <Check className="w-4 h-4" />
+                                    {suggestions.filter(s => s.state === 'accepted').length} Accepted
+                                  </div>
+                                )}
+                                {suggestions.filter(s => s.state === 'rejected').length > 0 && (
+                                  <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
+                                    <X className="w-4 h-4" />
+                                    {suggestions.filter(s => s.state === 'rejected').length} Rejected
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          
+                          <div className="p-6 space-y-4 bg-white">
+                            {suggestions.map((suggestion) => (
+                              <SuggestionCard
+                                key={suggestion.id}
+                                suggestion={suggestion}
+                                onAccept={handleAcceptSuggestion}
+                                onReject={handleRejectSuggestion}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-center justify-center h-full py-12">
