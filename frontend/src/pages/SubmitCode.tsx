@@ -197,9 +197,9 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
   };
 
   const handleSubmissionComplete = async (
-  code: string,
-  newSessionId: number,
-  fileId?: number,
+  code: string, 
+  newSessionId: number, 
+  fileId?: number, 
   isMultiFile: boolean = false
 ) => {
   setSubmittedCode(code);
@@ -208,13 +208,13 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
   setLoading(true);
   setShowResults(true);
   
-  // ✅ CLEAR previous data
+  // Clear previous data
   setSuggestions([]);
   setFileReviews([]);
   setSingleFileModifiedCode(null);
-  setCurrentSubmissionId(null);  // ✅ ADDED
+  setCurrentSubmissionId(null);
   
-  console.log(`🆕 New submission - fileId: ${fileId}`);
+  console.log('✅ New submission started - fileId:', fileId);
   
   // Get submission_id from backend
   if (fileId) {
@@ -227,17 +227,18 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
       if (fileResponse.ok) {
         const fileData = await fileResponse.json();
         const currentFile = fileData.files.find((f: any) => f.id === fileId);
-        if (currentFile?.submission_id) {
-          setCurrentSubmissionId(currentFile.submission_id);
-          console.log(`✅ Tracking submission_id: ${currentFile.submission_id}`);
-        }
+        const submissionId = currentFile?.submission_id || fileId;
+        setCurrentSubmissionId(submissionId);
+        console.log('✅ Tracking submission_id:', submissionId);
       }
     } catch (error) {
       console.error('Failed to get submission_id:', error);
+      setCurrentSubmissionId(fileId);
     }
   }
   
-  setTimeout(() => pollForSuggestions(newSessionId, fileId), 2000);
+  // Wait 5 seconds before first poll (let worker start)
+  setTimeout(() => pollForSuggestions(newSessionId, fileId), 5000);
 };
 
 
@@ -278,61 +279,59 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
     }
   };
 
-  const pollForSuggestions = async (sid: number, fileId?: number, attempts: number = 0) => {
+ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number = 0) => {
   try {
-    // Get suggestions
     const response = await sessionAPI.getSuggestions(sid);
-    console.log(`📦 Attempt ${attempts}: Found ${response.length} total suggestions`);
+    console.log(`📦 Poll attempt ${attempts + 1}/40: ${response.length} total suggestions`);
     
-    // ✅ FILTER by current submission_id if available
+    // Filter by submission_id if available
     let filteredSuggestions = response;
     
     if (currentSubmissionId) {
       filteredSuggestions = response.filter((s: Suggestion) => 
-        s.submission_id === currentSubmissionId
+        s.submission_id === currentSubmissionId || s.file_id === currentSubmissionId
       );
-      console.log(`✅ Filtered to ${filteredSuggestions.length} suggestions for submission ${currentSubmissionId}`);
+      console.log(`✅ Filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
     } else if (fileId) {
-      // Fallback: filter by file_id
       filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
-      console.log(`✅ Filtered to ${filteredSuggestions.length} suggestions for file ${fileId}`);
     }
     
-    // Update UI
+    // When suggestions arrive, display and STOP
     if (filteredSuggestions.length > 0) {
       if (isMultiFileSubmission) {
         await groupSuggestionsByFile(sid, filteredSuggestions);
       } else {
         setSuggestions(filteredSuggestions);
-        if (filteredSuggestions.length > 0 && fileId) {
+        if (fileId) {
           await getModifiedCodeForSingleFile(sid, fileId, filteredSuggestions);
         }
       }
-    } else {
-      // ✅ FIX: Only show "no issues" if we've waited long enough
-      if (attempts >= 5) {
-        setSuggestions([]);
-        setLoading(false);
-        console.log('✅ No issues found for this submission');
-        return;
-      }
+      setLoading(false);
+      console.log(`✅ Displayed ${filteredSuggestions.length} suggestions`);
+      return; // ✅ STOP polling once found
     }
     
-    // Continue polling if needed
-    if (attempts < 30) {
+    // Continue polling up to 40 attempts (80 seconds)
+    if (attempts < 39) {
       setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
     } else {
+      // After 80 seconds with no results
+      setSuggestions([]);
       setLoading(false);
+      console.log('⏹️ Polling timeout: No suggestions after 80 seconds');
     }
   } catch (error) {
     console.error('Polling error:', error);
-    if (attempts < 30) {
+    
+    // Retry on error, up to max attempts
+    if (attempts < 39) {
       setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
     } else {
       setLoading(false);
     }
   }
 };
+
 
 
   const groupSuggestionsByFile = async (sid: number, allSuggestions: Suggestion[]) => {
