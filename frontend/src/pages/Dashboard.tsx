@@ -614,7 +614,6 @@ const Dashboard: React.FC = () => {
         method: 'POST',
       });
       
-      // Update in all groups
       setSubmissionGroups(prev =>
         prev.map(group => ({
           ...group,
@@ -638,7 +637,6 @@ const Dashboard: React.FC = () => {
         body: JSON.stringify({ reason }),
       });
       
-      // Update in all groups
       setSubmissionGroups(prev =>
         prev.map(group => ({
           ...group,
@@ -688,8 +686,85 @@ const Dashboard: React.FC = () => {
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
+      {/* ✅ FULL HEADER WITH ALL NAVIGATION */}
       <header className="border-b border-gray-200 bg-white">
-        {/* ... keep your existing header code ... */}
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+              <span className="text-white font-bold text-sm">CC</span>
+            </div>
+            <h1 className="text-xl font-semibold">CodeCritic</h1>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {currentUser && (
+              <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
+                <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span className="font-medium text-gray-900">
+                  {currentUser.email || currentUser.username || currentUser.name || 'User'}
+                </span>
+              </div>
+            )}
+
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/reviews-history')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              View All Reviews
+            </button>
+
+            <button 
+              className="relative flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/invitations')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              Invitations
+              {invitationCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex items-center justify-center w-5 h-5 text-xs font-bold text-white bg-red-500 rounded-full">
+                  {invitationCount}
+                </span>
+              )}
+            </button>
+
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/peer-reviews')}
+            >
+              <Users className="w-4 h-4" />
+              My Peer Reviews
+            </button>
+
+            <PeerInviteDialog
+              sessionId={activeSessionId}
+              onInvite={handleInvitePeer}
+            />
+
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={() => navigate('/teams')}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              Team
+            </button>
+
+            <button 
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+              onClick={handleLogout}
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </button>
+          </div>
+        </div>
       </header>
     
       <div className="flex-1 flex">
@@ -732,7 +807,7 @@ const Dashboard: React.FC = () => {
                   <div className="space-y-6">
                     <ReviewSubmission sessionId={activeSessionId} />
                     
-                    {/* ✅ NEW: Display ALL submissions grouped separately */}
+                    {/* ✅ Display ALL submissions grouped separately */}
                     {submissionGroups.length > 0 && (
                       <div className="space-y-8">
                         <h2 className="text-2xl font-bold text-gray-900">
