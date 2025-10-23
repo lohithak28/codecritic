@@ -11,7 +11,6 @@ interface PeerInviteDialogProps {
   onInvite: (email: string, continueToNext: boolean) => Promise<void>;
 }
 
-// Export the dialog as a named export so other pages can import it.
 export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, onInvite }) => {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -39,7 +38,6 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
       setContinueToNext(false);
       setOpen(false);
     } catch (err: any) {
-      // Improved error handling to show a user-friendly message
       const errorMessage = err.response?.data?.message || err.message || 'Failed to send invitation. Please check the network.';
       setError(errorMessage);
     } finally {
@@ -60,7 +58,8 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
       else setOpen(true);
     }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="shadow-md hover:shadow-lg transition-shadow duration-200">
+        {/* ✅ REMOVED: shadow-md hover:shadow-lg transition-shadow duration-200 */}
+        <Button variant="outline" size="sm" className="transition-colors">
           <UserPlus className="w-4 h-4 mr-2" />
           Invite Peer Reviewer
         </Button>
@@ -127,7 +126,7 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
             <Button
               onClick={handleInvite}
               disabled={loading || !email.trim() || sessionId === null}
-              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors shadow-md"
+              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors"
             >
               {loading ? (
                 <>
@@ -160,16 +159,8 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
   );
 };
 
-// A simple page wrapper so the route can render this file without having to
-// provide the dialog's props. The real app should wire `sessionId` and
-// `onInvite` to live data / API calls; for now provide a minimal handler so
-// the route doesn't error.
 const InvitationsPage: React.FC = () => {
-  // Minimal no-op invite handler; replace with real API call in future.
   const handleInvite = async (email: string, continueToNext: boolean) => {
-    // keep behavior non-blocking for now; a real implementation should call
-    // the backend and surface success/failure to the user
-    // eslint-disable-next-line no-console
     console.log('Invite requested', { email, continueToNext });
     return Promise.resolve();
   };
