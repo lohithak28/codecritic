@@ -3,20 +3,22 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { UserPlus, Mail, AlertCircle } from 'lucide-react';
+
 
 interface PeerInviteDialogProps {
   sessionId: number | null;
-  onInvite: (email: string, continueToNext: boolean) => Promise<void>;
+  onInvite: (email: string) => Promise<void>;  // ✅ REMOVED continueToNext param
 }
+
 
 export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, onInvite }) => {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
-  const [continueToNext, setContinueToNext] = useState(false);
+  // ✅ REMOVED: const [continueToNext, setContinueToNext] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
 
   const handleInvite = async () => {
     if (!email.trim() || !email.includes('@')) {
@@ -24,18 +26,21 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
       return;
     }
 
+
     if (sessionId === null) {
       setError('No active session ID provided');
       return;
     }
 
+
     setLoading(true);
     setError('');
 
+
     try {
-      await onInvite(email, continueToNext);
+      await onInvite(email);  // ✅ REMOVED continueToNext parameter
       setEmail('');
-      setContinueToNext(false);
+      // ✅ REMOVED: setContinueToNext(false);
       setOpen(false);
     } catch (err: any) {
       const errorMessage = err.response?.data?.message || err.message || 'Failed to send invitation. Please check the network.';
@@ -45,12 +50,14 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
     }
   };
 
+
   const handleClose = () => {
     setOpen(false);
     setEmail('');
-    setContinueToNext(false);
+    // ✅ REMOVED: setContinueToNext(false);
     setError('');
   };
+
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => {
@@ -58,7 +65,6 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
       else setOpen(true);
     }}>
       <DialogTrigger asChild>
-        {/* ✅ REMOVED: shadow-md hover:shadow-lg transition-shadow duration-200 */}
         <Button variant="outline" size="sm" className="transition-colors">
           <UserPlus className="w-4 h-4 mr-2" />
           Invite Peer Reviewer
@@ -68,6 +74,7 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-gray-900 dark:text-white">Invite Peer Reviewer</DialogTitle>
         </DialogHeader>
+
 
         <div className="space-y-6 mt-4">
           <div className="space-y-2">
@@ -94,26 +101,9 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
             </div>
           </div>
 
-          <div className="flex items-start space-x-3 p-3 bg-blue-50 border border-blue-200 rounded-xl dark:bg-blue-900/20 dark:border-blue-800">
-            <Checkbox
-              id="continue"
-              checked={continueToNext}
-              onCheckedChange={(checked) => setContinueToNext(checked === true)}
-              className="mt-1 w-4 h-4 text-blue-600 border-blue-400 dark:text-blue-400 dark:border-blue-600"
-              disabled={loading}
-            />
-            <div className="flex-1">
-              <Label
-                htmlFor="continue"
-                className="text-sm font-medium cursor-pointer text-gray-800 dark:text-gray-200"
-              >
-                Continue to next sessions
-              </Label>
-              <p className="text-xs text-gray-600 mt-1 dark:text-gray-400">
-                Allow this reviewer to automatically access your future review sessions.
-              </p>
-            </div>
-          </div>
+
+          {/* ✅ REMOVED: Entire "Continue to next sessions" checkbox section */}
+
 
           {error && (
             <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-300 rounded-xl text-red-700 text-sm dark:bg-red-900/20 dark:border-red-800 dark:text-red-400">
@@ -121,6 +111,7 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
               <span>{error}</span>
             </div>
           )}
+
 
           <div className="flex gap-3 pt-2 border-t border-gray-200 dark:border-gray-700">
             <Button
@@ -150,6 +141,7 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
             </Button>
           </div>
 
+
           <div className="text-xs text-gray-500 text-center pt-2 dark:text-gray-400">
             An email invitation will be sent to the provided address.
           </div>
@@ -159,11 +151,13 @@ export const PeerInviteDialog: React.FC<PeerInviteDialogProps> = ({ sessionId, o
   );
 };
 
+
 const InvitationsPage: React.FC = () => {
-  const handleInvite = async (email: string, continueToNext: boolean) => {
-    console.log('Invite requested', { email, continueToNext });
+  const handleInvite = async (email: string) => {  // ✅ REMOVED continueToNext param
+    console.log('Invite requested', { email });
     return Promise.resolve();
   };
+
 
   return (
     <div className="p-6">
@@ -172,5 +166,6 @@ const InvitationsPage: React.FC = () => {
     </div>
   );
 };
+
 
 export default InvitationsPage;

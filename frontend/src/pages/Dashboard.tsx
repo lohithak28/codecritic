@@ -681,7 +681,8 @@ const loadSuggestions = async (sessionId: number) => {
     }
   };
 
-  const handleInvitePeer = async (email: string, continueToNext: boolean) => {
+  const handleInvitePeer = async (email: string) => {
+
     if (!activeSessionId) {
       throw new Error('No active session');
     }
@@ -690,7 +691,7 @@ const loadSuggestions = async (sessionId: number) => {
       const response = await invitationAPI.invitePeerReviewer(
         activeSessionId,
         email,
-        continueToNext
+        false
       );
       
       showToast(

@@ -60,7 +60,20 @@ export default function ReviewsHistory() {
   const [submissionGroups, setSubmissionGroups] = useState<SubmissionGroup[]>([]);
   const [expandedSubmissions, setExpandedSubmissions] = useState<Set<number>>(new Set());
   const [loadingModifiedCode, setLoadingModifiedCode] = useState<Set<number>>(new Set());
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+const [rejectionReason, setRejectionReason] = useState('');
+const [rejectionComment, setRejectionComment] = useState('');  // ✅ ADD THIS
   const navigate = useNavigate();
+const REJECTION_REASONS = [
+  { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
+  { value: 'not_applicable', label: 'Not Applicable' },
+  { value: 'prefer_current_code', label: 'Prefer Current Implementation' },
+  { value: 'style_preference', label: 'Style Preference' },
+  { value: 'performance_concern', label: 'Performance Concern' },
+  { value: 'readability_issue', label: 'Readability Issue' },
+  { value: 'context_missing', label: 'Missing Context' },
+  { value: 'false_positive', label: 'False Positive' },
+];
 
   useEffect(() => {
     loadSessions();
@@ -140,7 +153,7 @@ const suggestions: Suggestion[] = sugData.suggestions || [];
       console.error('Failed to load session data:', error);
     }
   };
-
+ 
   // ✅ NEW: Load modified code for a specific file
   const loadModifiedCode = async (sessionId: number, fileId: number, fileSuggestions: Suggestion[]) => {
   setLoadingModifiedCode(prev => new Set(prev).add(fileId));
@@ -203,6 +216,83 @@ const suggestions: Suggestion[] = sugData.suggestions || [];
       newSet.delete(fileId);
       return newSet;
     });
+  }
+};
+// ✅ ADD: Accept/Reject handlers
+const handleAcceptSuggestion = async (suggestionId: number) => {
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch(
+      `${API_URL}/api/suggestions/${suggestionId}/accept`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      }
+    );
+    
+    if (!response.ok) throw new Error('Failed to accept suggestion');
+    
+    // Update local state
+    setSubmissionGroups(prev =>
+      prev.map(group => ({
+        ...group,
+        filesWithSuggestions: group.filesWithSuggestions.map(fws => ({
+          ...fws,
+          suggestions: fws.suggestions.map(s =>
+            s.id === suggestionId ? { ...s, state: 'accepted' } : s
+          )
+        }))
+      }))
+    );
+    
+    alert('Suggestion accepted!');
+  } catch (error) {
+    console.error('Failed to accept suggestion:', error);
+    alert('Failed to accept suggestion');
+  }
+};
+
+const handleRejectSuggestion = async (suggestionId: number, reason: string, comment?: string) => {  // ✅ Make comment optional
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch(
+      `${API_URL}/api/suggestions/${suggestionId}/reject`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ 
+          reason,
+          comment: comment || ''  // ✅ Send empty string if no comment
+        })
+      }
+    );
+    
+    if (!response.ok) throw new Error('Failed to reject suggestion');
+    
+    setSubmissionGroups(prev =>
+      prev.map(group => ({
+        ...group,
+        filesWithSuggestions: group.filesWithSuggestions.map(fws => ({
+          ...fws,
+          suggestions: fws.suggestions.map(s =>
+            s.id === suggestionId 
+              ? { ...s, state: 'rejected', rejection_reason: reason } 
+              : s
+          )
+        }))
+      }))
+    );
+    
+    alert('Suggestion rejected!');
+  } catch (error) {
+    console.error('Failed to reject suggestion:', error);
+    alert('Failed to reject suggestion');
   }
 };
 
@@ -437,81 +527,180 @@ const suggestions: Suggestion[] = sugData.suggestions || [];
                                 )}
                                 
                                 {/* Suggestions for This File */}
-                                {fws.suggestions.length > 0 && (
-                                  <div className="p-4 bg-gray-50 border-t border-gray-300">
-                                    <h5 className="font-semibold mb-3 text-gray-900">
-                                      Suggestions for this file ({fws.suggestions.length})
-                                    </h5>
-                                    <div className="space-y-3">
-                                      {fws.suggestions.map((sug) => (
-                                        <div
-                                          key={sug.id}
-                                          className="border-l-4 border-blue-500 bg-white p-4 rounded shadow-sm"
-                                        >
-                                          <div className="flex items-center gap-2 mb-2 flex-wrap">
-                                            {sug.line_number && (
-                                              <span className="text-sm font-medium">Line {sug.line_number}</span>
-                                            )}
-                                            
-                                            <span className={`text-xs px-2 py-1 rounded font-mono ${
-                                              sug.severity === 'error' ? 'bg-red-200 text-red-800' :
-                                              sug.severity === 'warning' ? 'bg-yellow-200 text-yellow-800' :
-                                              'bg-blue-200 text-blue-800'
-                                            }`}>
-                                              {sug.severity === 'error' && sug.error_code
-                                                ? sug.error_code
-                                                : sug.severity?.toUpperCase() || 'INFO'
-                                              }
-                                            </span>
-                                            
-                                            <span className={`text-xs px-2 py-1 rounded ${
-                                              sug.state === 'accepted'
-                                                ? 'bg-green-200 text-green-800'
-                                                : sug.state === 'rejected'
-                                                ? 'bg-red-200 text-red-800'
-                                                : 'bg-gray-200 text-gray-800'
-                                            }`}>
-                                              {sug.state}
-                                            </span>
-                                            {sug.reviewed_by && (
-  <div className="ml-2 flex items-center gap-1 px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs">
-    <span>👤</span>
-    <span>{sug.reviewed_by.username}</span>
+                                {/* Suggestions for This File */}
+{fws.suggestions.length > 0 && (
+  <div className="p-4 bg-gray-50 border-t border-gray-300">
+    <h5 className="font-semibold mb-3 text-gray-900">
+      Suggestions for this file ({fws.suggestions.length})
+    </h5>
+    <div className="space-y-3">
+      {fws.suggestions.map((sug) => (
+        <div
+          key={sug.id}
+          className="border-l-4 border-blue-500 bg-white p-4 rounded shadow-sm"
+        >
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
+            {sug.line_number && (
+              <span className="text-sm font-medium">Line {sug.line_number}</span>
+            )}
+            
+            <span className={`text-xs px-2 py-1 rounded font-mono ${
+              sug.severity === 'error' ? 'bg-red-200 text-red-800' :
+              sug.severity === 'warning' ? 'bg-yellow-200 text-yellow-800' :
+              'bg-blue-200 text-blue-800'
+            }`}>
+              {sug.severity === 'error' && sug.error_code
+                ? sug.error_code
+                : sug.severity?.toUpperCase() || 'INFO'
+              }
+            </span>
+            
+            <span className={`text-xs px-2 py-1 rounded ${
+              sug.state === 'accepted'
+                ? 'bg-green-200 text-green-800'
+                : sug.state === 'rejected'
+                ? 'bg-red-200 text-red-800'
+                : 'bg-gray-200 text-gray-800'
+            }`}>
+              {sug.state}
+            </span>
+            
+            {sug.reviewed_by && (
+              <div className="ml-2 flex items-center gap-1 px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs">
+                <span>👤</span>
+                <span>{sug.reviewed_by.username}</span>
+              </div>
+            )}
+          </div>
+          
+          <p className="text-sm font-medium mb-2">{sug.message}</p>
+          
+          {sug.reviewed_at && (
+            <p className="text-xs text-gray-500 mb-2">
+              Reviewed by {sug.reviewed_by?.username} on {new Date(sug.reviewed_at).toLocaleDateString()} at {new Date(sug.reviewed_at).toLocaleTimeString()}
+            </p>
+          )}
+          
+          {sug.original_code && (
+            <div className="mt-2">
+              <p className="text-xs font-semibold text-gray-700 mb-1">Original code:</p>
+              <pre className="bg-gray-100 p-2 rounded text-xs overflow-x-auto">
+                <code>{sug.original_code}</code>
+              </pre>
+            </div>
+          )}
+          
+          {sug.suggested_code && (
+            <div className="mt-2">
+              <p className="text-xs font-semibold text-gray-700 mb-1">Suggested code:</p>
+              <pre className="bg-green-50 p-2 rounded text-xs overflow-x-auto">
+                <code>{sug.suggested_code}</code>
+              </pre>
+            </div>
+          )}
+          
+          {sug.explanation && (
+            <div className="prose prose-sm max-w-none bg-blue-50 p-3 rounded border border-blue-200 mt-2">
+              <div 
+                className="text-gray-700 text-sm whitespace-pre-line"
+                dangerouslySetInnerHTML={{ 
+                  __html: sug.explanation
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n/g, '<br/>')
+                }}
+              />
+            </div>
+          )}
+          
+          {/* ✅ Accept/Reject Buttons for Pending Suggestions */}
+          {sug.state === 'pending' && (
+  <div className="flex flex-col gap-2 pt-3 mt-3 border-t border-gray-200">
+    {rejectingId !== sug.id ? (
+      <div className="flex gap-2">
+        <button
+          onClick={() => handleAcceptSuggestion(sug.id)}
+          className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition text-sm font-medium"
+        >
+          <Check className="w-4 h-4" />
+          Accept
+        </button>
+        <button
+          onClick={() => setRejectingId(sug.id)}
+          className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition text-sm font-medium"
+        >
+          <X className="w-4 h-4" />
+          Reject
+        </button>
+      </div>
+    ) : (
+      <>
+        <select
+          value={rejectionReason}
+          onChange={(e) => setRejectionReason(e.target.value)}
+          className="w-full px-3 py-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="">Select reason for rejection</option>
+          {REJECTION_REASONS.map((reason) => (
+            <option key={reason.value} value={reason.value}>
+              {reason.label}
+            </option>
+          ))}
+        </select>
+        
+        {/* ✅ NEW: Optional comment textarea */}
+        <textarea
+          value={rejectionComment}
+          onChange={(e) => setRejectionComment(e.target.value)}
+          placeholder="Optional: Add specific details about why you're rejecting this (helps improve AI learning)..."
+          rows={3}
+          className="w-full px-3 py-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+        />
+        
+        <div className="flex gap-2">
+          <button
+            onClick={() => {
+              if (rejectionReason) {
+                handleRejectSuggestion(sug.id, rejectionReason, rejectionComment);  // ✅ Pass comment
+                setRejectingId(null);
+                setRejectionReason('');
+                setRejectionComment('');  // ✅ Clear comment
+              }
+            }}
+            disabled={!rejectionReason}
+            className="flex-1 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:bg-gray-400 transition text-sm font-medium"
+          >
+            Confirm Rejection
+          </button>
+          <button
+            onClick={() => {
+              setRejectingId(null);
+              setRejectionReason('');
+              setRejectionComment('');  // ✅ Clear comment
+            }}
+            className="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400 transition text-sm font-medium"
+          >
+            Cancel
+          </button>
+        </div>
+      </>
+    )}
   </div>
 )}
-                                          </div>
-                                          
-                                          <p className="text-sm font-medium mb-2">{sug.message}</p>
-                                          {sug.reviewed_at && (
-  <p className="text-xs text-gray-500 mb-2">
-    Reviewed by {sug.reviewed_by?.username} on {new Date(sug.reviewed_at).toLocaleDateString()} at {new Date(sug.reviewed_at).toLocaleTimeString()}
-  </p>
+
+        </div>
+      ))}
+    </div>
+  </div>
 )}
-                                          {sug.explanation && (
-                                            <div className="prose prose-sm max-w-none bg-blue-50 p-3 rounded border border-blue-200 mt-2">
-                                              <div 
-                                                className="text-gray-700 text-sm whitespace-pre-line"
-                                                dangerouslySetInnerHTML={{ 
-                                                  __html: sug.explanation
-                                                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                                                    .replace(/\n/g, '<br/>')
-                                                }}
-                                              />
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                                
-                                {/* No Suggestions */}
-                                {fws.suggestions.length === 0 && (
-                                  <div className="p-4 bg-green-50 border-t border-gray-300 text-center">
-                                    <Check className="w-6 h-6 mx-auto text-green-600 mb-2" />
-                                    <p className="text-sm text-green-800 font-medium">No issues found in this file</p>
-                                  </div>
-                                )}
+
+{/* No Suggestions */}
+{fws.suggestions.length === 0 && (
+  <div className="p-4 bg-green-50 border-t border-gray-300 text-center">
+    <Check className="w-6 h-6 mx-auto text-green-600 mb-2" />
+    <p className="text-sm text-green-800 font-medium">No issues found in this file</p>
+  </div>
+)}
+
                               </div>
                             ))
                           ) : (
