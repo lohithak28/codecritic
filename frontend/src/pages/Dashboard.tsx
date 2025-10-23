@@ -464,30 +464,49 @@ const SuggestionCard: React.FC<{
 
 const Dashboard: React.FC = () => {
   const groupSuggestionsBySubmission = (suggestions: Suggestion[]) => {
-    const grouped = new Map<number, { 
-      submissionId: number; 
-      fileId: number;
-      suggestions: Suggestion[];
-      timestamp: string;
-    }>();
+  const grouped = new Map<number, { 
+    submissionId: number; 
+    fileId: number;
+    suggestions: Suggestion[];
+    timestamp: string;
+  }>();
+  
+  suggestions.forEach(sug => {
+    // ✅ STRICT: Only use submission_id, skip if missing
+    const submissionId = sug.submission_id;
     
-    suggestions.forEach(sug => {
-      const submissionId = sug.submission_id || sug.file_id || 0;
-      const fileId = sug.file_id || 0;
-      
-      if (!grouped.has(submissionId)) {
-        grouped.set(submissionId, { 
-          submissionId,
-          fileId,
-          suggestions: [],
-          timestamp: sug.created_at || new Date().toISOString()
-        });
-      }
-      grouped.get(submissionId)!.suggestions.push(sug);
-    });
+    // Skip suggestions without a valid submission_id
+    if (!submissionId || submissionId === 0) {
+      console.warn(`⚠️ Skipping suggestion ${sug.id} - no submission_id`);
+      return;
+    }
     
-    return Array.from(grouped.values()).sort((a, b) => b.submissionId - a.submissionId);
-  };
+    if (!grouped.has(submissionId)) {
+      grouped.set(submissionId, { 
+        submissionId,
+        fileId: sug.file_id || 0,
+        suggestions: [],
+        timestamp: sug.created_at || new Date().toISOString()
+      });
+    }
+    
+    grouped.get(submissionId)!.suggestions.push(sug);
+  });
+  
+  // Sort by submission_id descending (newest first)
+  const sorted = Array.from(grouped.values()).sort((a, b) => b.submissionId - a.submissionId);
+  
+  console.log(`📊 Dashboard grouped ${suggestions.length} suggestions into ${sorted.length} submissions`);
+  if (sorted.length > 0) {
+    console.log(`📊 Submissions found:`, sorted.map(s => ({
+      id: s.submissionId,
+      count: s.suggestions.length
+    })));
+  }
+  
+  return sorted;
+};
+
 
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>([]);

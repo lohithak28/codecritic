@@ -77,8 +77,19 @@ export default function ReviewsHistory() {
 
   const loadSessionData = async (sessionId: number) => {
     try {
-      const sugResponse = await sessionAPI.getSuggestions(sessionId);
-      const suggestions: Suggestion[] = sugResponse;
+      // ✅ Use the endpoint that includes reviewer data
+const token = localStorage.getItem('token');
+const sugResponse = await fetch(
+  `${API_URL}/api/sessions/${sessionId}/suggestions-with-reviewers`,
+  {
+    headers: { 'Authorization': `Bearer ${token}` }
+  }
+);
+
+if (!sugResponse.ok) throw new Error('Failed to load suggestions');
+const sugData = await sugResponse.json();
+const suggestions: Suggestion[] = sugData.suggestions || [];
+
       
       const codeResponse = await sessionAPI.getSessionCode(sessionId);
       const files: FileData[] = codeResponse.files || [];
@@ -462,10 +473,20 @@ export default function ReviewsHistory() {
                                             }`}>
                                               {sug.state}
                                             </span>
+                                            {sug.reviewed_by && (
+  <div className="ml-2 flex items-center gap-1 px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs">
+    <span>👤</span>
+    <span>{sug.reviewed_by.username}</span>
+  </div>
+)}
                                           </div>
                                           
                                           <p className="text-sm font-medium mb-2">{sug.message}</p>
-                                          
+                                          {sug.reviewed_at && (
+  <p className="text-xs text-gray-500 mb-2">
+    Reviewed by {sug.reviewed_by?.username} on {new Date(sug.reviewed_at).toLocaleDateString()} at {new Date(sug.reviewed_at).toLocaleTimeString()}
+  </p>
+)}
                                           {sug.explanation && (
                                             <div className="prose prose-sm max-w-none bg-blue-50 p-3 rounded border border-blue-200 mt-2">
                                               <div 
