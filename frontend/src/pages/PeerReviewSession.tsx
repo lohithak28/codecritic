@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { 
   ArrowLeft, 
   FileCode, 
@@ -21,6 +23,16 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
+const REJECTION_REASONS = [
+  { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
+  { value: 'not_applicable', label: 'Not Applicable' },
+  { value: 'prefer_current_code', label: 'Prefer Current Implementation' },
+  { value: 'style_preference', label: 'Style Preference' },
+  { value: 'performance_concern', label: 'Performance Concern' },
+  { value: 'false_positive', label: 'False Positive' },
+  { value: 'other', label: 'Other' },
+];
+
 interface Suggestion {
   id: number;
   line_number: number;
@@ -31,7 +43,7 @@ interface Suggestion {
   suggested_code?: string;
   explanation?: string;
   created_at: string;
-  file_id?: number;  // ✅ ADDED
+  file_id?: number;
   reviewed_by?: {
     id: number;
     username: string;
@@ -95,7 +107,12 @@ const PeerReviewSession: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'pending' | 'reviewed' | 'code'>('pending');
   const [selectedFile, setSelectedFile] = useState<CodeFile | null>(null);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
-  const [expandedFileView, setExpandedFileView] = useState<number | null>(null); // ✅ NEW
+  const [expandedFileView, setExpandedFileView] = useState<number | null>(null);
+  
+  // Rejection state
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectionComment, setRejectionComment] = useState('');
 
   useEffect(() => {
     loadSessionData();
@@ -228,7 +245,24 @@ const PeerReviewSession: React.FC = () => {
     }
   };
 
-  const handleRejectSuggestion = async (suggestionId: number, reason: string, comment: string) => {
+  const handleStartReject = (suggestionId: number) => {
+    setRejectingId(suggestionId);
+    setRejectionReason('');
+    setRejectionComment('');
+  };
+
+  const handleCancelReject = () => {
+    setRejectingId(null);
+    setRejectionReason('');
+    setRejectionComment('');
+  };
+
+  const handleConfirmReject = async (suggestionId: number) => {
+    if (!rejectionReason) {
+      alert('Please select a rejection reason');
+      return;
+    }
+
     try {
       setReviewingId(suggestionId);
       const token = localStorage.getItem('token');
@@ -241,8 +275,8 @@ const PeerReviewSession: React.FC = () => {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            reason: reason,
-            comment: comment
+            reason: rejectionReason,
+            comment: rejectionComment
           })
         }
       );
@@ -251,6 +285,10 @@ const PeerReviewSession: React.FC = () => {
       
       await loadSuggestions();
       await loadSessionDetails();
+      
+      setRejectingId(null);
+      setRejectionReason('');
+      setRejectionComment('');
     } catch (error) {
       console.error('Error rejecting suggestion:', error);
       alert('Failed to reject suggestion');
@@ -259,13 +297,11 @@ const PeerReviewSession: React.FC = () => {
     }
   };
 
-  // ✅ NEW: Get file for a suggestion
   const getFileForSuggestion = (suggestion: Suggestion): CodeFile | null => {
     if (!suggestion.file_id) return null;
     return codeFiles.find(f => f.id === suggestion.file_id) || null;
   };
 
-  // ✅ NEW: Get context lines around suggestion
   const getCodeContext = (file: CodeFile, lineNumber: number, contextLines: number = 5): string => {
     const lines = file.content.split('\n');
     const startLine = Math.max(0, lineNumber - contextLines - 1);
@@ -324,7 +360,6 @@ const PeerReviewSession: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="border-b border-border bg-card">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
@@ -349,7 +384,6 @@ const PeerReviewSession: React.FC = () => {
       </header>
 
       <main className="container mx-auto px-4 py-8">
-        {/* Statistics */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
           <Card>
             <CardHeader className="pb-3">
@@ -383,7 +417,6 @@ const PeerReviewSession: React.FC = () => {
           </Card>
         </div>
 
-        {/* Tabs */}
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
           <TabsList className="mb-6">
             <TabsTrigger value="pending">
@@ -400,7 +433,6 @@ const PeerReviewSession: React.FC = () => {
             </TabsTrigger>
           </TabsList>
 
-          {/* Pending Suggestions */}
           <TabsContent value="pending">
             {pendingSuggestions.length === 0 ? (
               <Card>
@@ -417,6 +449,7 @@ const PeerReviewSession: React.FC = () => {
                 {pendingSuggestions.map((suggestion) => {
                   const file = getFileForSuggestion(suggestion);
                   const isExpanded = expandedFileView === suggestion.id;
+                  const isRejecting = rejectingId === suggestion.id;
                   
                   return (
                     <Card key={suggestion.id} className="border-l-4 border-l-yellow-500">
@@ -430,7 +463,6 @@ const PeerReviewSession: React.FC = () => {
                               <span className="text-sm text-muted-foreground">
                                 Line {suggestion.line_number}
                               </span>
-                              {/* ✅ NEW: Show filename */}
                               {file && (
                                 <Badge variant="outline" className="text-xs">
                                   <FileCode className="w-3 h-3 mr-1" />
@@ -448,7 +480,6 @@ const PeerReviewSession: React.FC = () => {
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-4">
-                        {/* ✅ NEW: Code Context */}
                         {file && (
                           <div>
                             <div className="flex items-center justify-between mb-2">
@@ -501,41 +532,83 @@ const PeerReviewSession: React.FC = () => {
                           </div>
                         )}
 
-                        {/* Review Actions */}
                         <div className="border-t pt-4">
-                          <div className="flex gap-2">
-                            <Button
-                              onClick={() => handleAcceptSuggestion(suggestion.id)}
-                              disabled={reviewingId === suggestion.id}
-                              className="flex-1"
-                            >
-                              {reviewingId === suggestion.id ? (
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                              ) : (
-                                <ThumbsUp className="w-4 h-4 mr-2" />
-                              )}
-                              Accept
-                            </Button>
-                            <Button
-                              variant="outline"
-                              onClick={() => {
-                                const reason = prompt('Select rejection reason:\n1. not_applicable\n2. false_positive\n3. style_preference\n4. other');
-                                if (reason) {
-                                  const comment = prompt('Additional comment (optional):') || '';
-                                  handleRejectSuggestion(suggestion.id, reason, comment);
-                                }
-                              }}
-                              disabled={reviewingId === suggestion.id}
-                              className="flex-1"
-                            >
-                              {reviewingId === suggestion.id ? (
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                              ) : (
+                          {!isRejecting ? (
+                            <div className="flex gap-2">
+                              <Button
+                                onClick={() => handleAcceptSuggestion(suggestion.id)}
+                                disabled={reviewingId === suggestion.id}
+                                className="flex-1"
+                              >
+                                {reviewingId === suggestion.id ? (
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                ) : (
+                                  <ThumbsUp className="w-4 h-4 mr-2" />
+                                )}
+                                Accept
+                              </Button>
+                              <Button
+                                variant="outline"
+                                onClick={() => handleStartReject(suggestion.id)}
+                                disabled={reviewingId === suggestion.id}
+                                className="flex-1"
+                              >
                                 <ThumbsDown className="w-4 h-4 mr-2" />
-                              )}
-                              Reject
-                            </Button>
-                          </div>
+                                Reject
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="space-y-3">
+                              <div>
+                                <label className="text-sm font-medium mb-2 block">Rejection Reason *</label>
+                                <Select value={rejectionReason} onValueChange={setRejectionReason}>
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Select a reason" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {REJECTION_REASONS.map((reason) => (
+                                      <SelectItem key={reason.value} value={reason.value}>
+                                        {reason.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              
+                              <div>
+                                <label className="text-sm font-medium mb-2 block">Additional Comment (Optional)</label>
+                                <Textarea
+                                  value={rejectionComment}
+                                  onChange={(e) => setRejectionComment(e.target.value)}
+                                  placeholder="Explain why you're rejecting this suggestion..."
+                                  rows={3}
+                                />
+                              </div>
+
+                              <div className="flex gap-2">
+                                <Button
+                                  onClick={() => handleConfirmReject(suggestion.id)}
+                                  disabled={!rejectionReason || reviewingId === suggestion.id}
+                                  variant="destructive"
+                                  className="flex-1"
+                                >
+                                  {reviewingId === suggestion.id ? (
+                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  ) : (
+                                    <XCircle className="w-4 h-4 mr-2" />
+                                  )}
+                                  Confirm Reject
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  onClick={handleCancelReject}
+                                  disabled={reviewingId === suggestion.id}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </CardContent>
                     </Card>
@@ -545,7 +618,6 @@ const PeerReviewSession: React.FC = () => {
             )}
           </TabsContent>
 
-          {/* My Reviews - Keep existing code */}
           <TabsContent value="reviewed">
             {myReviews.length === 0 ? (
               <Card>
@@ -604,7 +676,6 @@ const PeerReviewSession: React.FC = () => {
             )}
           </TabsContent>
 
-          {/* Code Files - Keep existing code */}
           <TabsContent value="code">
             {codeFiles.length === 0 ? (
               <Card>

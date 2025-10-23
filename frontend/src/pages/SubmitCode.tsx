@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
-import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus, Download, Clock } from 'lucide-react';
+import { FileCode, Upload, FolderOpen, Github, Code, ThumbsUp, ThumbsDown, Check, X, LogOut, UserPlus, Download, Clock, ArrowLeft, Home } from 'lucide-react';
 import { sessionAPI, submissionAPI, suggestionAPI, APIError } from '../services/api';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { SessionSidebar } from '../components/SessionSidebar';
 import { AlertCircle } from 'lucide-react';
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 type SubmissionMethod = 'snippet' | 'file' | 'folder' | 'github';
@@ -534,85 +533,42 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
       )}
 
       <header className="border-b border-gray-200 bg-white">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold text-sm">CC</span>
-            </div>
-            <h1 className="text-xl font-semibold">CodeCritic</h1>
+  <div className="max-w-7xl mx-auto px-4 py-4">
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-4">
+        {/* ✅ NEW: Back Button */}
+        <button
+          onClick={() => navigate('/dashboard')}
+          className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back
+        </button>
+
+        {/* Logo & Title */}
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+            <span className="text-white font-bold text-sm">CC</span>
           </div>
-
-          <div className="flex items-center gap-3">
-            {currentUser && (
-              <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700">
-                <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-                <span className="font-medium text-gray-900">{currentUser.email || currentUser.username}</span>
-              </div>
-            )}
-
-            <button 
-              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-              onClick={() => navigate('/reviews-history')}
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              View All Reviews
-            </button>
-
-            <button 
-              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-              onClick={() => navigate('/invitations')}
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-              </svg>
-              Invitations
-            </button>
-
-            <button
-              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-              onClick={() => navigate('/dashboard')}
-            >
-              <UserPlus className="w-5 h-5" />
-              Peer Reviewers
-            </button>
-
-            <button 
-              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-              onClick={() => navigate('/teams')}
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              Team
-            </button>
-
-            <button 
-              className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition font-medium"
-              onClick={handleLogout}
-            >
-              <LogOut className="w-5 h-5" />
-              Logout
-            </button>
-          </div>
+          <h1 className="text-xl font-semibold">CodeCritic</h1>
         </div>
-      </header>
+      </div>
+
+      {/* ✅ NEW: Dashboard Button */}
+      <button
+        onClick={() => navigate('/dashboard')}
+        className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-blue-600 rounded-md hover:bg-blue-700 transition font-medium"
+      >
+        <Home className="w-4 h-4" />
+        Dashboard
+      </button>
+    </div>
+  </div>
+</header>
+
 
       <div className="flex-1 flex overflow-hidden">
-        <SessionSidebar
-          sessions={sessions}
-          activeSessionId={sessionId}
-          onSelectSession={handleSelectSession}
-          onCreateSession={createSession}
-          showCreateButton={true}
-          showDeleteButton={false}
-          title="Sessions"
-        />
-
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto max-w-7xl mx-auto w-full">
           {showResults ? (
             <div className="py-8 px-4">
               <div className="max-w-4xl mx-auto">
