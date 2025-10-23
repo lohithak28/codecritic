@@ -14,7 +14,9 @@ import {
   Loader2,
   ThumbsUp,
   ThumbsDown,
-  MessageSquare
+  MessageSquare,
+  Eye,
+  Code
 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -29,6 +31,7 @@ interface Suggestion {
   suggested_code?: string;
   explanation?: string;
   created_at: string;
+  file_id?: number;  // ✅ ADDED
   reviewed_by?: {
     id: number;
     username: string;
@@ -92,6 +95,7 @@ const PeerReviewSession: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'pending' | 'reviewed' | 'code'>('pending');
   const [selectedFile, setSelectedFile] = useState<CodeFile | null>(null);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [expandedFileView, setExpandedFileView] = useState<number | null>(null); // ✅ NEW
 
   useEffect(() => {
     loadSessionData();
@@ -255,6 +259,29 @@ const PeerReviewSession: React.FC = () => {
     }
   };
 
+  // ✅ NEW: Get file for a suggestion
+  const getFileForSuggestion = (suggestion: Suggestion): CodeFile | null => {
+    if (!suggestion.file_id) return null;
+    return codeFiles.find(f => f.id === suggestion.file_id) || null;
+  };
+
+  // ✅ NEW: Get context lines around suggestion
+  const getCodeContext = (file: CodeFile, lineNumber: number, contextLines: number = 5): string => {
+    const lines = file.content.split('\n');
+    const startLine = Math.max(0, lineNumber - contextLines - 1);
+    const endLine = Math.min(lines.length, lineNumber + contextLines);
+    
+    const contextCode = lines.slice(startLine, endLine)
+      .map((line, idx) => {
+        const actualLineNum = startLine + idx + 1;
+        const prefix = actualLineNum === lineNumber ? '→ ' : '  ';
+        return `${prefix}${actualLineNum.toString().padStart(4, ' ')} | ${line}`;
+      })
+      .join('\n');
+    
+    return contextCode;
+  };
+
   const getSeverityColor = (severity: string) => {
     switch (severity.toLowerCase()) {
       case 'critical': return 'bg-red-100 text-red-800 border-red-300';
@@ -387,90 +414,138 @@ const PeerReviewSession: React.FC = () => {
               </Card>
             ) : (
               <div className="space-y-4">
-                {pendingSuggestions.map((suggestion) => (
-                  <Card key={suggestion.id} className="border-l-4 border-l-yellow-500">
-                    <CardHeader>
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <Badge className={getSeverityColor(suggestion.severity)}>
-                              {suggestion.severity}
-                            </Badge>
-                            <span className="text-sm text-muted-foreground">
-                              Line {suggestion.line_number}
-                            </span>
+                {pendingSuggestions.map((suggestion) => {
+                  const file = getFileForSuggestion(suggestion);
+                  const isExpanded = expandedFileView === suggestion.id;
+                  
+                  return (
+                    <Card key={suggestion.id} className="border-l-4 border-l-yellow-500">
+                      <CardHeader>
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2 flex-wrap">
+                              <Badge className={getSeverityColor(suggestion.severity)}>
+                                {suggestion.severity}
+                              </Badge>
+                              <span className="text-sm text-muted-foreground">
+                                Line {suggestion.line_number}
+                              </span>
+                              {/* ✅ NEW: Show filename */}
+                              {file && (
+                                <Badge variant="outline" className="text-xs">
+                                  <FileCode className="w-3 h-3 mr-1" />
+                                  {file.path}
+                                </Badge>
+                              )}
+                            </div>
+                            <CardTitle className="text-lg">{suggestion.message}</CardTitle>
+                            {suggestion.explanation && (
+                              <CardDescription className="mt-2">
+                                {suggestion.explanation}
+                              </CardDescription>
+                            )}
                           </div>
-                          <CardTitle className="text-lg">{suggestion.message}</CardTitle>
-                          {suggestion.explanation && (
-                            <CardDescription className="mt-2">
-                              {suggestion.explanation}
-                            </CardDescription>
-                          )}
                         </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      {suggestion.original_code && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Original Code:</p>
-                          <pre className="bg-muted p-3 rounded text-sm overflow-x-auto">
-                            <code>{suggestion.original_code}</code>
-                          </pre>
-                        </div>
-                      )}
-                      {suggestion.suggested_code && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Suggested Fix:</p>
-                          <pre className="bg-green-50 p-3 rounded text-sm overflow-x-auto border border-green-200">
-                            <code>{suggestion.suggested_code}</code>
-                          </pre>
-                        </div>
-                      )}
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        {/* ✅ NEW: Code Context */}
+                        {file && (
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <p className="text-sm font-medium">Code Context:</p>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setExpandedFileView(isExpanded ? null : suggestion.id)}
+                              >
+                                {isExpanded ? (
+                                  <>
+                                    <Eye className="w-4 h-4 mr-2" />
+                                    Hide Full File
+                                  </>
+                                ) : (
+                                  <>
+                                    <Code className="w-4 h-4 mr-2" />
+                                    View Full File
+                                  </>
+                                )}
+                              </Button>
+                            </div>
+                            
+                            {!isExpanded ? (
+                              <pre className="bg-slate-900 text-slate-100 p-3 rounded text-xs overflow-x-auto">
+                                <code>{getCodeContext(file, suggestion.line_number)}</code>
+                              </pre>
+                            ) : (
+                              <pre className="bg-slate-900 text-slate-100 p-4 rounded text-xs overflow-x-auto max-h-[500px] overflow-y-auto">
+                                <code>{file.content}</code>
+                              </pre>
+                            )}
+                          </div>
+                        )}
+                        
+                        {suggestion.original_code && (
+                          <div>
+                            <p className="text-sm font-medium mb-2">Original Code:</p>
+                            <pre className="bg-muted p-3 rounded text-sm overflow-x-auto">
+                              <code>{suggestion.original_code}</code>
+                            </pre>
+                          </div>
+                        )}
+                        {suggestion.suggested_code && (
+                          <div>
+                            <p className="text-sm font-medium mb-2">Suggested Fix:</p>
+                            <pre className="bg-green-50 p-3 rounded text-sm overflow-x-auto border border-green-200">
+                              <code>{suggestion.suggested_code}</code>
+                            </pre>
+                          </div>
+                        )}
 
-                      {/* Review Actions */}
-                      <div className="border-t pt-4">
-                        <div className="flex gap-2">
-                          <Button
-                            onClick={() => handleAcceptSuggestion(suggestion.id)}
-                            disabled={reviewingId === suggestion.id}
-                            className="flex-1"
-                          >
-                            {reviewingId === suggestion.id ? (
-                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                            ) : (
-                              <ThumbsUp className="w-4 h-4 mr-2" />
-                            )}
-                            Accept
-                          </Button>
-                          <Button
-                            variant="outline"
-                            onClick={() => {
-                              const reason = prompt('Select rejection reason:\n1. not_applicable\n2. false_positive\n3. style_preference\n4. other');
-                              if (reason) {
-                                const comment = prompt('Additional comment (optional):') || '';
-                                handleRejectSuggestion(suggestion.id, reason, comment);
-                              }
-                            }}
-                            disabled={reviewingId === suggestion.id}
-                            className="flex-1"
-                          >
-                            {reviewingId === suggestion.id ? (
-                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                            ) : (
-                              <ThumbsDown className="w-4 h-4 mr-2" />
-                            )}
-                            Reject
-                          </Button>
+                        {/* Review Actions */}
+                        <div className="border-t pt-4">
+                          <div className="flex gap-2">
+                            <Button
+                              onClick={() => handleAcceptSuggestion(suggestion.id)}
+                              disabled={reviewingId === suggestion.id}
+                              className="flex-1"
+                            >
+                              {reviewingId === suggestion.id ? (
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              ) : (
+                                <ThumbsUp className="w-4 h-4 mr-2" />
+                              )}
+                              Accept
+                            </Button>
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                const reason = prompt('Select rejection reason:\n1. not_applicable\n2. false_positive\n3. style_preference\n4. other');
+                                if (reason) {
+                                  const comment = prompt('Additional comment (optional):') || '';
+                                  handleRejectSuggestion(suggestion.id, reason, comment);
+                                }
+                              }}
+                              disabled={reviewingId === suggestion.id}
+                              className="flex-1"
+                            >
+                              {reviewingId === suggestion.id ? (
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              ) : (
+                                <ThumbsDown className="w-4 h-4 mr-2" />
+                              )}
+                              Reject
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             )}
           </TabsContent>
 
-          {/* My Reviews */}
+          {/* My Reviews - Keep existing code */}
           <TabsContent value="reviewed">
             {myReviews.length === 0 ? (
               <Card>
@@ -529,7 +604,7 @@ const PeerReviewSession: React.FC = () => {
             )}
           </TabsContent>
 
-          {/* Code Files */}
+          {/* Code Files - Keep existing code */}
           <TabsContent value="code">
             {codeFiles.length === 0 ? (
               <Card>
@@ -543,7 +618,6 @@ const PeerReviewSession: React.FC = () => {
               </Card>
             ) : (
               <div className="grid grid-cols-12 gap-6">
-                {/* File List */}
                 <div className="col-span-3 space-y-2">
                   <h3 className="font-semibold mb-4">Files ({codeFiles.length})</h3>
                   {codeFiles.map((file) => (
@@ -562,7 +636,6 @@ const PeerReviewSession: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Code Viewer */}
                 <div className="col-span-9">
                   {selectedFile && (
                     <Card>
