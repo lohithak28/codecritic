@@ -830,78 +830,47 @@ const loadSuggestions = async (sessionId: number) => {
             </div>
 
             {activeTab === 'sessions' && (
-              <div className="max-w-4xl mx-auto">
-                {activeSessionId ? (
-                  <div className="space-y-6">
-                    <ReviewSubmission sessionId={activeSessionId} />
-                    
-                    {/* ✅ Display ALL submissions grouped separately */}
-                    {submissionGroups.length > 0 && (
-                      <div className="space-y-8">
-                        <h2 className="text-2xl font-bold text-gray-900">
-  Latest Review
-</h2>
-
-                        
-                        {submissionGroups.map((group, index) => (
-                          <div key={group.submissionId} className="border-2 border-gray-200 rounded-xl overflow-hidden">
-                            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <h3 className="text-xl font-semibold text-gray-900">
-  Latest Submission
-</h3>
-
-                                  <p className="text-sm text-gray-600 mt-1">
-                                    {group.suggestions.length} suggestion{group.suggestions.length !== 1 ? 's' : ''} • {new Date(group.timestamp).toLocaleString()}
-                                  </p>
-                                </div>
-                                
-                                <div className="flex gap-3">
-                                  {group.suggestions.filter(s => s.state === 'pending').length > 0 && (
-                                    <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
-                                      <Clock className="w-4 h-4" />
-                                      {group.suggestions.filter(s => s.state === 'pending').length} Pending
-                                    </div>
-                                  )}
-                                  {group.suggestions.filter(s => s.state === 'accepted').length > 0 && (
-                                    <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                                      <Check className="w-4 h-4" />
-                                      {group.suggestions.filter(s => s.state === 'accepted').length} Accepted
-                                    </div>
-                                  )}
-                                  {group.suggestions.filter(s => s.state === 'rejected').length > 0 && (
-                                    <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-                                      <X className="w-4 h-4" />
-                                      {group.suggestions.filter(s => s.state === 'rejected').length} Rejected
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            
-                            <div className="p-6 space-y-4 bg-white">
-                              {group.suggestions.map((suggestion) => (
-                                <SuggestionCard
-                                  key={suggestion.id}
-                                  suggestion={suggestion}
-                                  onAccept={handleAcceptSuggestion}
-                                  onReject={handleRejectSuggestion}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-center h-full py-12">
-                    <p className="text-gray-500">Create a session to start reviewing code</p>
-                  </div>
-                )}
+  <div className="max-w-4xl mx-auto">
+    {activeSessionId ? (
+      <div className="space-y-6">
+        <ReviewSubmission sessionId={activeSessionId} />
+        
+        {/* Show message that reviews are in history page */}
+        <Card>
+          <CardContent className="py-8 text-center">
+            <div className="space-y-4">
+              <div className="w-16 h-16 mx-auto bg-blue-100 rounded-full flex items-center justify-center">
+                <Code className="w-8 h-8 text-blue-600" />
               </div>
-            )}
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">
+                  Code reviews are in Review History
+                </h3>
+                <p className="text-gray-600 mb-4">
+                  After submitting code, view all your reviews and suggestions in the Review History page
+                </p>
+                <Button 
+                  variant="outline"
+                  onClick={() => navigate('/reviews-history')}
+                >
+                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  View Review History
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    ) : (
+      <div className="flex items-center justify-center h-full py-12">
+        <p className="text-gray-500">Create a session to start reviewing code</p>
+      </div>
+    )}
+  </div>
+)}
+
 
             {activeTab === 'metrics' && <GlobalMetrics />}
           </div>
