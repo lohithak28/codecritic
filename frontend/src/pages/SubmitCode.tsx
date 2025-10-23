@@ -278,24 +278,27 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
     }
   };
 
- const pollForSuggestions = async (sid: number, fileId?: number, attempts: number = 0) => {
+const pollForSuggestions = async (sid: number, fileId?: number, attempts: number = 0) => {
   try {
     const response = await sessionAPI.getSuggestions(sid);
     console.log(`📦 Poll attempt ${attempts + 1}/40: ${response.length} total suggestions`);
-    
-    // Filter by submission_id if available
+
     let filteredSuggestions = response;
-    
+
+    // ✅ STRICT FILTERING: Only show suggestions for THIS submission
     if (currentSubmissionId) {
-      filteredSuggestions = response.filter((s: Suggestion) => 
-        s.submission_id === currentSubmissionId || s.file_id === currentSubmissionId
-      );
+      filteredSuggestions = response.filter((s: Suggestion) => {
+        // ONLY match by submission_id, NOT by file_id
+        const matches = s.submission_id === currentSubmissionId;
+        console.log(`Suggestion ${s.id}: submission_id=${s.submission_id}, matches=${matches}`);
+        return matches;
+      });
       console.log(`✅ Filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
     } else if (fileId) {
+      // Fallback: filter by file_id only if we don't have submission_id
       filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
     }
-    
-    // When suggestions arrive, display and STOP
+
     if (filteredSuggestions.length > 0) {
       if (isMultiFileSubmission) {
         await groupSuggestionsByFile(sid, filteredSuggestions);
@@ -307,22 +310,18 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
       }
       setLoading(false);
       console.log(`✅ Displayed ${filteredSuggestions.length} suggestions`);
-      return; // ✅ STOP polling once found
+      return;
     }
-    
-    // Continue polling up to 40 attempts (80 seconds)
+
     if (attempts < 39) {
       setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
     } else {
-      // After 80 seconds with no results
       setSuggestions([]);
       setLoading(false);
-      console.log('⏹️ Polling timeout: No suggestions after 80 seconds');
+      console.log('⏹️ Polling timeout after 80 seconds');
     }
   } catch (error) {
     console.error('Polling error:', error);
-    
-    // Retry on error, up to max attempts
     if (attempts < 39) {
       setTimeout(() => pollForSuggestions(sid, fileId, attempts + 1), 2000);
     } else {
@@ -330,6 +329,7 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
     }
   }
 };
+
 
 
 
