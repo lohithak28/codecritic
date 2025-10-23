@@ -552,23 +552,32 @@ const Dashboard: React.FC = () => {
   };
 
   // ✅ NEW: Show ALL submissions grouped separately
-  const loadSuggestions = async (sessionId: number) => {
-    try {
-      const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
-      console.log("📦 Loaded suggestions:", data.suggestions);
+  // ✅ FIXED: Show ONLY the latest submission
+const loadSuggestions = async (sessionId: number) => {
+  try {
+    const data = await authFetch(`${API_BASE_URL}/sessions/${sessionId}/suggestions-with-reviewers`);
+    console.log("📦 Loaded suggestions:", data.suggestions);
+    
+    if (data.suggestions && data.suggestions.length > 0) {
+      const grouped = groupSuggestionsBySubmission(data.suggestions);
       
-      if (data.suggestions && data.suggestions.length > 0) {
-        const grouped = groupSuggestionsBySubmission(data.suggestions);
-        setSubmissionGroups(grouped);
-        console.log(`✅ Dashboard showing ${grouped.length} submissions`);
+      // ✅ SHOW ONLY THE LATEST SUBMISSION (first one after sorting)
+      if (grouped.length > 0) {
+        const latestSubmission = grouped[0]; // Already sorted by newest first
+        setSubmissionGroups([latestSubmission]); // Only show this one
+        console.log(`✅ Dashboard showing latest submission #${latestSubmission.submissionId} (${latestSubmission.suggestions.length} suggestions)`);
       } else {
         setSubmissionGroups([]);
       }
-    } catch (error) {
-      console.error('Failed to load suggestions:', error);
+    } else {
       setSubmissionGroups([]);
     }
-  };
+  } catch (error) {
+    console.error('Failed to load suggestions:', error);
+    setSubmissionGroups([]);
+  }
+};
+
 
   const handleCreateSession = async () => {
     try {
@@ -811,8 +820,9 @@ const Dashboard: React.FC = () => {
                     {submissionGroups.length > 0 && (
                       <div className="space-y-8">
                         <h2 className="text-2xl font-bold text-gray-900">
-                          Session Reviews ({submissionGroups.length} submission{submissionGroups.length !== 1 ? 's' : ''})
-                        </h2>
+  Latest Review
+</h2>
+
                         
                         {submissionGroups.map((group, index) => (
                           <div key={group.submissionId} className="border-2 border-gray-200 rounded-xl overflow-hidden">
@@ -820,13 +830,9 @@ const Dashboard: React.FC = () => {
                               <div className="flex items-center justify-between">
                                 <div>
                                   <h3 className="text-xl font-semibold text-gray-900">
-                                    Submission #{submissionGroups.length - index}
-                                    {index === 0 && (
-                                      <span className="ml-2 text-sm px-2 py-1 bg-green-100 text-green-800 rounded-full font-medium">
-                                        Latest
-                                      </span>
-                                    )}
-                                  </h3>
+  Latest Submission
+</h3>
+
                                   <p className="text-sm text-gray-600 mt-1">
                                     {group.suggestions.length} suggestion{group.suggestions.length !== 1 ? 's' : ''} • {new Date(group.timestamp).toLocaleString()}
                                   </p>

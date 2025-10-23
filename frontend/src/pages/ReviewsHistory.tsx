@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sessionAPI, APIError } from '../services/api';
-import { ArrowLeft, Calendar, FileText, Eye, EyeOff, Trash2, Code, Check, X, Clock } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, Eye, EyeOff, Trash2, Code, Check, X, Clock, Download } from 'lucide-react';
 
 interface Suggestion {
   id: number;
@@ -14,6 +14,8 @@ interface Suggestion {
   submission_id?: number;
   file_id?: number;
   created_at?: string;
+  suggested_code?: string;      // ✅ ADD THIS
+  original_code?: string;        // ✅ ADD THIS
   reviewed_by?: {
     id: number;
     username: string;
@@ -31,12 +33,18 @@ interface FileData {
   created_at?: string;
 }
 
+interface FileWithSuggestions {
+  file: FileData;
+  suggestions: Suggestion[];
+  modifiedCode?: string;  // ✅ ADDED
+}
+
 interface SubmissionGroup {
   submission_id: number;
-  files: FileData[];
-  suggestions: Suggestion[];
+  filesWithSuggestions: FileWithSuggestions[];
   timestamp: string;
   type: string;
+  totalSuggestions: number;
 }
 
 interface Session {
@@ -44,12 +52,14 @@ interface Session {
   session_name?: string | null;
   created_at: string;
 }
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default function ReviewsHistory() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selectedSession, setSelectedSession] = useState<number | null>(null);
   const [submissionGroups, setSubmissionGroups] = useState<SubmissionGroup[]>([]);
   const [expandedSubmissions, setExpandedSubmissions] = useState<Set<number>>(new Set());
+  const [loadingModifiedCode, setLoadingModifiedCode] = useState<Set<number>>(new Set());
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -67,65 +77,48 @@ export default function ReviewsHistory() {
 
   const loadSessionData = async (sessionId: number) => {
     try {
-      // Load suggestions
       const sugResponse = await sessionAPI.getSuggestions(sessionId);
       const suggestions: Suggestion[] = sugResponse;
       
-      // Load files
       const codeResponse = await sessionAPI.getSessionCode(sessionId);
       const files: FileData[] = codeResponse.files || [];
       
       console.log("📦 Files:", files);
       console.log("📦 Suggestions:", suggestions);
       
-      // Group by submission_id
       const grouped = new Map<number, SubmissionGroup>();
       
-      // First, add all files to their submissions
       files.forEach(file => {
         const submissionId = file.submission_id || 0;
         if (!grouped.has(submissionId)) {
           grouped.set(submissionId, {
             submission_id: submissionId,
-            files: [],
-            suggestions: [],
+            filesWithSuggestions: [],
             timestamp: file.created_at || new Date().toISOString(),
-            type: 'unknown'
-          });
-        }
-        grouped.get(submissionId)!.files.push(file);
-      });
-      
-      // Determine type based on file count
-      grouped.forEach((group, submissionId) => {
-        if (group.files.length === 1) {
-          group.type = 'snippet';
-        } else if (group.files.length > 1) {
-          group.type = 'folder';
-        }
-      });
-      
-      // Then, add suggestions to their submissions
-      suggestions.forEach(sug => {
-        const submissionId = sug.submission_id || 0;
-        
-        if (!grouped.has(submissionId)) {
-          // Create group for suggestions without files
-          grouped.set(submissionId, {
-            submission_id: submissionId,
-            files: [],
-            suggestions: [],
-            timestamp: sug.created_at || new Date().toISOString(),
-            type: 'snippet'
+            type: 'unknown',
+            totalSuggestions: 0
           });
         }
         
-        grouped.get(submissionId)!.suggestions.push(sug);
+        const fileSuggestions = suggestions.filter(s => s.file_id === file.id);
+        
+        grouped.get(submissionId)!.filesWithSuggestions.push({
+          file,
+          suggestions: fileSuggestions,
+          modifiedCode: undefined  // ✅ Will be loaded on demand
+        });
       });
       
-      // Convert to array and sort by submission_id (newest first)
+      grouped.forEach((group) => {
+        group.type = group.filesWithSuggestions.length === 1 ? 'snippet' : 'folder';
+        group.totalSuggestions = group.filesWithSuggestions.reduce(
+          (sum, fws) => sum + fws.suggestions.length, 
+          0
+        );
+      });
+      
       const sortedGroups = Array.from(grouped.values())
-        .filter(group => group.submission_id > 0)  // Filter out invalid submissions
+        .filter(group => group.submission_id > 0)
         .sort((a, b) => b.submission_id - a.submission_id);
       
       setSubmissionGroups(sortedGroups);
@@ -136,6 +129,72 @@ export default function ReviewsHistory() {
       console.error('Failed to load session data:', error);
     }
   };
+
+  // ✅ NEW: Load modified code for a specific file
+  const loadModifiedCode = async (sessionId: number, fileId: number, fileSuggestions: Suggestion[]) => {
+  setLoadingModifiedCode(prev => new Set(prev).add(fileId));
+  
+  try {
+    const token = localStorage.getItem('token');
+    
+    // Filter accepted and rejected suggestions for this file
+    const acceptedSuggestions = fileSuggestions
+      .filter(s => s.state === 'accepted' && s.suggested_code);
+    
+    const rejectedSuggestions = fileSuggestions
+      .filter(s => s.state === 'rejected');
+    
+    // Only fetch if there are accepted/rejected suggestions
+    if (fileSuggestions.length === 0) {
+      console.log('No suggestions to apply');
+      return;
+    }
+    
+    const response = await fetch(
+      `${API_URL}/api/sessions/${sessionId}/apply-modifications`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          file_id: fileId,
+          accepted_suggestions: acceptedSuggestions,
+          rejected_suggestions: rejectedSuggestions
+        })
+      }
+    );
+    
+    if (!response.ok) {
+      throw new Error('Failed to fetch modified code');
+    }
+    
+    const data = await response.json();
+    
+    // Update the specific file's modified code
+    setSubmissionGroups(prev => prev.map(group => ({
+      ...group,
+      filesWithSuggestions: group.filesWithSuggestions.map(fws => 
+        fws.file.id === fileId 
+          ? { ...fws, modifiedCode: data.modified_code }
+          : fws
+      )
+    })));
+    
+    console.log(`✅ Loaded modified code for file ${fileId}`);
+  } catch (error) {
+    console.error('Failed to load modified code:', error);
+    alert('Failed to load modified code. Make sure some suggestions are accepted.');
+  } finally {
+    setLoadingModifiedCode(prev => {
+      const newSet = new Set(prev);
+      newSet.delete(fileId);
+      return newSet;
+    });
+  }
+};
+
 
   const toggleSubmission = (submissionId: number) => {
     setExpandedSubmissions(prev => {
@@ -231,12 +290,13 @@ export default function ReviewsHistory() {
                   Review History ({submissionGroups.length} submission{submissionGroups.length !== 1 ? 's' : ''})
                 </h2>
                 
-                {/* ✅ EACH SUBMISSION IS A SEPARATE BOX */}
                 {submissionGroups.map((group, index) => {
                   const isExpanded = expandedSubmissions.has(group.submission_id);
-                  const pendingCount = group.suggestions.filter(s => s.state === 'pending').length;
-                  const acceptedCount = group.suggestions.filter(s => s.state === 'accepted').length;
-                  const rejectedCount = group.suggestions.filter(s => s.state === 'rejected').length;
+                  
+                  const allSuggestions = group.filesWithSuggestions.flatMap(fws => fws.suggestions);
+                  const pendingCount = allSuggestions.filter(s => s.state === 'pending').length;
+                  const acceptedCount = allSuggestions.filter(s => s.state === 'accepted').length;
+                  const rejectedCount = allSuggestions.filter(s => s.state === 'rejected').length;
                   
                   return (
                     <div key={group.submission_id} className="border-2 border-gray-200 rounded-xl overflow-hidden">
@@ -247,11 +307,11 @@ export default function ReviewsHistory() {
                             <h3 className="text-lg font-semibold text-gray-900">
                               Submission #{submissionGroups.length - index} 
                               <span className="text-sm text-gray-600 ml-2">
-                                ({group.type} • {group.files.length} file{group.files.length !== 1 ? 's' : ''})
+                                ({group.type} • {group.filesWithSuggestions.length} file{group.filesWithSuggestions.length !== 1 ? 's' : ''})
                               </span>
                             </h3>
                             <p className="text-xs text-gray-500 mt-1">
-                              {new Date(group.timestamp).toLocaleString()} • {group.suggestions.length} suggestions
+                              {new Date(group.timestamp).toLocaleString()} • {group.totalSuggestions} suggestions
                             </p>
                           </div>
                           
@@ -292,85 +352,150 @@ export default function ReviewsHistory() {
                         </button>
                       </div>
                       
-                      {/* Submission Content (Expandable) */}
+                      {/* Each File with Its Suggestions */}
                       {isExpanded && (
                         <div className="p-6 space-y-6 bg-white">
-                          {/* Code Files */}
-                          {group.files.length > 0 && (
-                            <div>
-                              <h4 className="font-semibold mb-3 flex items-center gap-2">
-                                <Code className="w-4 h-4" />
-                                Code Files ({group.files.length})
-                              </h4>
-                              {group.files.map((file) => (
-                                <div key={file.id} className="mb-4">
-                                  <div className="text-sm text-gray-600 mb-2 font-mono bg-gray-100 px-3 py-1 rounded">
-                                    {file.path} ({file.language})
-                                  </div>
-                                  <pre className="bg-gray-900 text-green-400 p-4 rounded overflow-x-auto text-sm">
-                                    <code>{file.content}</code>
-                                  </pre>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          
-                          {/* Suggestions */}
-                          {group.suggestions.length > 0 && (
-                            <div>
-                              <h4 className="font-semibold mb-3">
-                                Suggestions ({group.suggestions.length})
-                              </h4>
-                              <div className="space-y-3">
-                                {group.suggestions.map((sug) => (
-                                  <div
-                                    key={sug.id}
-                                    className="border-l-4 border-blue-500 bg-blue-50 p-4 rounded"
-                                  >
-                                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                                      {sug.line_number && (
-                                        <span className="text-sm font-medium">Line {sug.line_number}</span>
+                          {group.filesWithSuggestions.length > 0 ? (
+                            group.filesWithSuggestions.map((fws, fileIndex) => (
+                              <div key={fws.file.id} className="border-2 border-gray-300 rounded-lg overflow-hidden">
+                                {/* File Header */}
+                                <div className="bg-gray-100 px-4 py-3 border-b border-gray-300">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <Code className="w-4 h-4 text-gray-600" />
+                                      <h4 className="font-semibold text-gray-900">
+                                        File {fileIndex + 1}: {fws.file.path}
+                                      </h4>
+                                      <span className="text-xs px-2 py-1 bg-blue-100 text-blue-800 rounded">
+                                        {fws.file.language}
+                                      </span>
+                                      {fws.suggestions.length > 0 && (
+                                        <span className="text-xs px-2 py-1 bg-purple-100 text-purple-800 rounded">
+                                          {fws.suggestions.length} suggestion{fws.suggestions.length !== 1 ? 's' : ''}
+                                        </span>
                                       )}
-                                      
-                                      <span className={`text-xs px-2 py-1 rounded font-mono ${
-                                        sug.severity === 'error' ? 'bg-red-200 text-red-800' :
-                                        sug.severity === 'warning' ? 'bg-yellow-200 text-yellow-800' :
-                                        'bg-blue-200 text-blue-800'
-                                      }`}>
-                                        {sug.severity === 'error' && sug.error_code
-                                          ? sug.error_code
-                                          : sug.severity?.toUpperCase() || 'INFO'
-                                        }
-                                      </span>
-                                      
-                                      <span className={`text-xs px-2 py-1 rounded ${
-                                        sug.state === 'accepted'
-                                          ? 'bg-green-200 text-green-800'
-                                          : sug.state === 'rejected'
-                                          ? 'bg-red-200 text-red-800'
-                                          : 'bg-gray-200 text-gray-800'
-                                      }`}>
-                                        {sug.state}
-                                      </span>
                                     </div>
                                     
-                                    <p className="text-sm font-medium mb-2">{sug.message}</p>
-                                    
-                                    {sug.explanation && (
-                                      <div className="prose prose-sm max-w-none bg-white p-3 rounded border border-gray-200 mt-2">
-                                        <div 
-                                          className="text-gray-700 text-sm whitespace-pre-line"
-                                          dangerouslySetInnerHTML={{ 
-                                            __html: sug.explanation
-                                              .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                                              .replace(/\n/g, '<br/>')
-                                          }}
-                                        />
-                                      </div>
+                                    {/* ✅ NEW: Load Modified Code Button */}
+                                    {fws.suggestions.length > 0 && selectedSession && (
+                                      <button
+                                        onClick={() => loadModifiedCode(selectedSession, fws.file.id, fws.suggestions)}
+                                        disabled={loadingModifiedCode.has(fws.file.id) || !!fws.modifiedCode}
+                                        className="flex items-center gap-2 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:bg-gray-400 transition"
+                                      >
+                                        {loadingModifiedCode.has(fws.file.id) ? (
+                                          <>
+                                            <Clock className="w-3 h-3 animate-spin" />
+                                            Loading...
+                                          </>
+                                        ) : fws.modifiedCode ? (
+                                          <>
+                                            <Check className="w-3 h-3" />
+                                            Loaded
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Download className="w-3 h-3" />
+                                            Load Modified Code
+                                          </>
+                                        )}
+                                      </button>
                                     )}
                                   </div>
-                                ))}
+                                </div>
+                                
+                                {/* Original Code */}
+                                <div className="p-4 bg-white">
+                                  <h5 className="text-sm font-semibold mb-2 text-gray-700">Original Code:</h5>
+                                  <pre className="bg-gray-900 text-green-400 p-4 rounded overflow-x-auto text-sm">
+                                    <code>{fws.file.content}</code>
+                                  </pre>
+                                </div>
+                                
+                                {/* ✅ NEW: Modified Code Section */}
+                                {fws.modifiedCode && (
+                                  <div className="p-4 bg-green-50 border-t-2 border-green-200">
+                                    <h5 className="text-sm font-semibold mb-2 text-green-800 flex items-center gap-2">
+                                      <Check className="w-4 h-4" />
+                                      Modified Code (with accepted suggestions applied):
+                                    </h5>
+                                    <pre className="bg-gray-900 text-green-300 p-4 rounded overflow-x-auto text-sm border-2 border-green-500">
+                                      <code>{fws.modifiedCode}</code>
+                                    </pre>
+                                  </div>
+                                )}
+                                
+                                {/* Suggestions for This File */}
+                                {fws.suggestions.length > 0 && (
+                                  <div className="p-4 bg-gray-50 border-t border-gray-300">
+                                    <h5 className="font-semibold mb-3 text-gray-900">
+                                      Suggestions for this file ({fws.suggestions.length})
+                                    </h5>
+                                    <div className="space-y-3">
+                                      {fws.suggestions.map((sug) => (
+                                        <div
+                                          key={sug.id}
+                                          className="border-l-4 border-blue-500 bg-white p-4 rounded shadow-sm"
+                                        >
+                                          <div className="flex items-center gap-2 mb-2 flex-wrap">
+                                            {sug.line_number && (
+                                              <span className="text-sm font-medium">Line {sug.line_number}</span>
+                                            )}
+                                            
+                                            <span className={`text-xs px-2 py-1 rounded font-mono ${
+                                              sug.severity === 'error' ? 'bg-red-200 text-red-800' :
+                                              sug.severity === 'warning' ? 'bg-yellow-200 text-yellow-800' :
+                                              'bg-blue-200 text-blue-800'
+                                            }`}>
+                                              {sug.severity === 'error' && sug.error_code
+                                                ? sug.error_code
+                                                : sug.severity?.toUpperCase() || 'INFO'
+                                              }
+                                            </span>
+                                            
+                                            <span className={`text-xs px-2 py-1 rounded ${
+                                              sug.state === 'accepted'
+                                                ? 'bg-green-200 text-green-800'
+                                                : sug.state === 'rejected'
+                                                ? 'bg-red-200 text-red-800'
+                                                : 'bg-gray-200 text-gray-800'
+                                            }`}>
+                                              {sug.state}
+                                            </span>
+                                          </div>
+                                          
+                                          <p className="text-sm font-medium mb-2">{sug.message}</p>
+                                          
+                                          {sug.explanation && (
+                                            <div className="prose prose-sm max-w-none bg-blue-50 p-3 rounded border border-blue-200 mt-2">
+                                              <div 
+                                                className="text-gray-700 text-sm whitespace-pre-line"
+                                                dangerouslySetInnerHTML={{ 
+                                                  __html: sug.explanation
+                                                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                                                    .replace(/\n/g, '<br/>')
+                                                }}
+                                              />
+                                            </div>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                
+                                {/* No Suggestions */}
+                                {fws.suggestions.length === 0 && (
+                                  <div className="p-4 bg-green-50 border-t border-gray-300 text-center">
+                                    <Check className="w-6 h-6 mx-auto text-green-600 mb-2" />
+                                    <p className="text-sm text-green-800 font-medium">No issues found in this file</p>
+                                  </div>
+                                )}
                               </div>
+                            ))
+                          ) : (
+                            <div className="text-center py-8 text-gray-500">
+                              No files found in this submission
                             </div>
                           )}
                         </div>
