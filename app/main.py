@@ -363,8 +363,6 @@ def send_verification_email(email: str, code: str) -> bool:
     except Exception as e:
         print(f"❌ Error sending verification email: {e}")
         return False
-
-
 @app.post("/api/signup")
 def signup(payload: dict = Body(...), db: Session = Depends(get_db)):
     """
@@ -2162,55 +2160,48 @@ async def peer_reject_suggestion(
 
 # Helper function for email (add to your email utilities)
 def send_peer_invitation_email(email: str, inviter_name: str, session_id: int) -> bool:
-    """Send peer review invitation email using SendGrid"""
+    """Send peer invitation email using SendGrid"""
     try:
-        from sendgrid import SendGridAPIClient
-        from sendgrid.helpers.mail import Mail
-        
-        FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
+        review_link = f"{FRONTEND_URL}/invitations"
         
         message = Mail(
-            from_email=os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'),
+            from_email=(os.getenv('SENDGRID_FROM_EMAIL', 'lohitha.kunduru28@gmail.com'), 'CodeCritic'),
             to_emails=email,
-            subject=f"Peer Review Invitation from {inviter_name}",
-            html_content=f"""
+            subject='CodeCritic - Peer Review Invitation',
+            html_content=f'''
             <html>
             <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-              <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-                <h2 style="color: #4f46e5;">You've been invited to review code!</h2>
-                <p><strong>{inviter_name}</strong> has invited you to review their code submission.</p>
-                <p style="margin: 30px 0;">
-                  <a href="{FRONTEND_URL}/invitations" 
-                     style="display: inline-block; padding: 12px 24px; background: #4f46e5; 
-                            color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
-                    View Invitation
-                  </a>
-                </p>
-                <p style="color: #666; font-size: 14px;">
-                  Please log in to CodeCritic to accept or decline this invitation.
-                </p>
-                <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
-                <p style="color: #999; font-size: 12px;">CodeCritic - Code Review Platform</p>
-              </div>
+                <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <h2 style="color: #4f46e5;">Peer Review Invitation</h2>
+                    <p>Hi there,</p>
+                    <p><strong>{inviter_name}</strong> has invited you to review their code in Session #{session_id}.</p>
+                    <p style="margin: 30px 0;">
+                        <a href="{review_link}" 
+                           style="display: inline-block; padding: 12px 24px; background: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: bold;">
+                           View Invitation
+                        </a>
+                    </p>
+                    <p style="color: #666; font-size: 14px;">
+                        You can accept or reject this invitation from your dashboard.
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+                    <p style="color: #999; font-size: 12px;">
+                        CodeCritic - Code Review Platform
+                    </p>
+                </div>
             </body>
             </html>
-            """
+            '''
         )
         
         sg = SendGridAPIClient(os.getenv('SENDGRID_API_KEY'))
         response = sg.send(message)
         
-        if response.status_code == 202:
-            print(f"✅ Peer invitation email sent to {email}")
-            return True
-        else:
-            print(f"❌ SendGrid returned status {response.status_code}")
-            return False
+        return response.status_code == 202
             
     except Exception as e:
-        print(f"❌ Failed to send peer invitation email: {e}")
+        print(f"❌ Error sending peer invitation email: {e}")
         return False
-
 @app.get("/api/sessions/{session_id}/code")
 def get_session_code(
     session_id: int,
