@@ -22,6 +22,8 @@ interface Suggestion {
     email: string;
   };
   reviewed_at?: string;
+  rejection_reason?: string;     // ✅ ADD THIS
+  rejection_comment?: string;    // ✅ ADD THIS
 }
 
 interface FileData {
@@ -574,7 +576,13 @@ const handleRejectSuggestion = async (suggestionId: number, reason: string, comm
           </div>
           
           <p className="text-sm font-medium mb-2">{sug.message}</p>
-          
+          {sug.state === "rejected" && (sug.rejection_reason || sug.rejection_comment) && (
+      <div className="mt-2 p-3 bg-red-50 border-l-4 border-red-300 rounded text-xs text-red-800 font-semibold">
+        {sug.rejection_reason && <div>Rejection Reason: {sug.rejection_reason.replace(/_/g, " ")}</div>}
+        {sug.rejection_comment && <div>Comment: {sug.rejection_comment}</div>}
+      </div>
+    )}
+
           {sug.reviewed_at && (
             <p className="text-xs text-gray-500 mb-2">
               Reviewed by {sug.reviewed_by?.username} on {new Date(sug.reviewed_at).toLocaleDateString()} at {new Date(sug.reviewed_at).toLocaleTimeString()}
