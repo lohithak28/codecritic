@@ -622,10 +622,9 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
                   </>
                 ) : (
                   <div className="space-y-6 mb-6">
-                    {fileReviews.map((fileReview) => {
-  const fileSuggestions = suggestions.filter(s => s.file_id === fileReview.file_id);
-
-  return (
+                    {fileReviews
+  .sort((a, b) => a.file_path.localeCompare(b.file_path))  // <-- sort by filename
+  .map((fileReview) => (
     <div key={fileReview.file_id} className="bg-white rounded-lg shadow-lg p-6 mb-8">
       <div className="flex items-center justify-between mb-4">
         <div>
@@ -660,30 +659,31 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
         )}
       </div>
 
-      {/* Suggestions under each file */}
-      {fileSuggestions.length > 0 && (
+      {/* Suggestions */}
+      {fileReview.suggestions.length > 0 && (
         <div className="mt-6 border-t border-gray-200 pt-4">
           <h4 className="text-lg font-semibold mb-3">
-            Suggestions ({fileSuggestions.length})
+            Suggestions ({fileReview.suggestions.length})
           </h4>
-          {fileSuggestions.map((s) => (
-            <div
-              key={s.id}
-              className={`border-l-4 p-4 rounded-lg mb-3 ${
-                s.severity === 'error'
-                  ? 'border-red-500 bg-red-50'
-                  : s.severity === 'warning'
-                  ? 'border-orange-500 bg-orange-50'
-                  : 'border-blue-500 bg-blue-50'
-              }`}
-            >
-              <p className="text-sm font-medium mb-2">
-                Line {s.line_number}: {s.message}
-              </p>
-              {s.explanation && (
-                <p className="text-xs text-gray-600 mb-2">{s.explanation}</p>
-              )}
-
+          {fileReview.suggestions
+            .sort((a, b) => (a.line_number || 0) - (b.line_number || 0)) // <-- sort by line within file
+            .map((s) => (
+              <div
+                key={s.id}
+                className={`border-l-4 p-4 rounded-lg mb-3 ${
+                  s.severity === 'error'
+                    ? 'border-red-500 bg-red-50'
+                    : s.severity === 'warning'
+                    ? 'border-orange-500 bg-orange-50'
+                    : 'border-blue-500 bg-blue-50'
+                }`}
+              >
+                <p className="text-sm font-medium mb-2">
+                  Line {s.line_number}: {s.message}
+                </p>
+                {s.explanation && (
+                  <p className="text-xs text-gray-600 mb-2">{s.explanation}</p>
+                )}
               {s.state === 'pending' && (
                 <div className="flex gap-2">
                   <button
@@ -701,12 +701,11 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
                 </div>
               )}
             </div>
-          ))}
+            ))}
         </div>
       )}
     </div>
-  );
-})}
+  ))}
 
                   </div>
                 )}
