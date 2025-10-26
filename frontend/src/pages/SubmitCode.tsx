@@ -286,18 +286,18 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
     let filteredSuggestions = response;
 
     // ✅ STRICT FILTERING: Only show suggestions for THIS submission
-    if (currentSubmissionId) {
-      filteredSuggestions = response.filter((s: Suggestion) => {
+    //if (currentSubmissionId) {
+      //filteredSuggestions = response.filter((s: Suggestion) => {
         // ONLY match by submission_id, NOT by file_id
-        const matches = s.submission_id === currentSubmissionId;
-        console.log(`Suggestion ${s.id}: submission_id=${s.submission_id}, matches=${matches}`);
-        return matches;
-      });
-      console.log(`✅ Filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
-    } else if (fileId) {
+        //const matches = s.submission_id === currentSubmissionId;
+        //console.log(`Suggestion ${s.id}: submission_id=${s.submission_id}, matches=${matches}`);
+        //return matches;
+      //});
+      //console.log(`✅ Filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
+    //} else if (fileId) {
       // Fallback: filter by file_id only if we don't have submission_id
-      filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
-    }
+      //filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
+    //}
 
     if (filteredSuggestions.length > 0) {
       if (isMultiFileSubmission) {
@@ -350,12 +350,14 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
             
             if (fileInfo) {
               fileReviewsMap[sug.file_id] = {
-                file_id: sug.file_id,
-                file_path: fileInfo?.path || 'Unknown',
-                language: fileInfo?.language || 'unknown',
-                original_code: fileInfo?.content || '',
-                suggestions: []
-              };
+  file_id: sug.file_id,
+  // 🔧 Fix: match actual backend key names
+  file_path: fileInfo?.file_path || fileInfo?.filepath || fileInfo?.path || 'Unknown',
+  language: fileInfo?.language || 'unknown',
+  original_code: fileInfo?.content || fileInfo?.original_code || '',
+  suggestions: []
+};
+
             }
           }
           if (fileReviewsMap[sug.file_id]) {
