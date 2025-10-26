@@ -620,210 +620,96 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
                   </>
                 ) : (
                   <div className="space-y-6 mb-6">
-                    {fileReviews.map((fileReview) => (
-                      <div key={fileReview.file_id} className="bg-white rounded-lg shadow-lg p-6">
-                        <div className="flex items-center justify-between mb-4">
-                          <div>
-                            <h3 className="text-xl font-semibold">{fileReview.file_path}</h3>
-                            <span className="text-sm text-gray-500">{fileReview.language}</span>
-                          </div>
-                          {fileReview.modified_code && fileReview.modified_code !== fileReview.original_code && (
-                            <button
-                              onClick={() => downloadModifiedCode(fileReview.file_path, fileReview.modified_code!)}
-                              className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
-                            >
-                              <Download className="w-4 h-4" />
-                              Download Modified
-                            </button>
-                          )}
-                        </div>
+                    {fileReviews.map((fileReview) => {
+  const fileSuggestions = suggestions.filter(s => s.file_id === fileReview.file_id);
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div>
-                            <h4 className="text-sm font-semibold mb-2">Original Code</h4>
-                            <pre className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
-                              <code>{fileReview.original_code}</code>
-                            </pre>
-                          </div>
-
-                          {fileReview.modified_code && (
-                            <div>
-                              <h4 className="text-sm font-semibold mb-2">Modified Code</h4>
-                              <pre className="bg-gray-900 text-blue-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
-                                <code>{fileReview.modified_code}</code>
-                              </pre>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="bg-white rounded-lg shadow-lg p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-xl font-semibold">
-                      Suggestions ({suggestions.length})
-                    </h3>
-                    {hasPendingSuggestions && (
-                      <div className="flex items-center gap-2 px-3 py-1 bg-orange-100 border border-orange-300 rounded-lg">
-                        <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse"></span>
-                        <span className="text-sm font-medium text-orange-700">
-                          {suggestions.filter(s => s.state === 'pending').length} pending
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  
-                  {loading ? (
-                    <div className="flex items-center justify-center py-12">
-                      <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                      <span className="ml-3 text-gray-600">Analyzing your code...</span>
-                    </div>
-                  ) : suggestions.length === 0 ? (
-                    <div className="text-center py-12">
-                      <Check className="w-16 h-16 mx-auto text-green-500 mb-4" />
-                      <p className="text-gray-600">No issues found! Your code looks great.</p>
-                    </div>
-                  ) : (
-  <div className="space-y-8">
-    {Object.entries(
-      suggestions.reduce<{ [key: number]: Suggestion[] }>((grouped, sug) => {
-        const fileId = sug.file_id || 0;
-        if (!grouped[fileId]) grouped[fileId] = [];
-        grouped[fileId].push(sug);
-        return grouped;
-      }, {})
-    )
-    .sort(([a], [b]) => Number(b) - Number(a))
-    .map(([fileId, fileSuggestions]) => {
-      const pendingCount = fileSuggestions.filter(s => s.state === 'pending').length;
-      const acceptedCount = fileSuggestions.filter(s => s.state === 'accepted').length;
-      const rejectedCount = fileSuggestions.filter(s => s.state === 'rejected').length;
-      
-      return (
-        <div key={fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden mb-6">
-          {/* File Header */}
-          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200 px-6 py-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xl font-semibold text-gray-900">
-                  File #{fileId} - {fileSuggestions.length} suggestions
-                </h3>
-              </div>
-              
-              {/* Status Badges */}
-              <div className="flex gap-3">
-                {pendingCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-sm font-medium">
-                    <Clock className="w-4 h-4" />
-                    {pendingCount} Pending
-                  </div>
-                )}
-                {acceptedCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                    <Check className="w-4 h-4" />
-                    {acceptedCount} Accepted
-                  </div>
-                )}
-                {rejectedCount > 0 && (
-                  <div className="flex items-center gap-1 px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-                    <X className="w-4 h-4" />
-                    {rejectedCount} Rejected
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          
-          {/* Suggestions List */}
-          <div className="p-6 space-y-4 bg-white">
-            {fileSuggestions.map((suggestion) => (
-              <div
-                key={suggestion.id}
-                className={`border-l-4 p-4 rounded-lg ${
-                  suggestion.severity === 'error' ? 'border-red-500 bg-red-50' :
-                  suggestion.severity === 'warning' ? 'border-orange-500 bg-orange-50' :
-                  'border-blue-500 bg-blue-50'
-                }`}
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center gap-2 mb-2">
-                      <span className="text-sm font-medium">
-                        Line {suggestion.line_number}
-                      </span>
-                      {/* In your suggestion rendering section */}
-<span className={`text-xs px-2 py-1 rounded font-mono ${
-  suggestion.severity === 'error' ? 'bg-red-200 text-red-800' :
-  suggestion.severity === 'warning' ? 'bg-orange-200 text-orange-800' :
-  'bg-blue-200 text-blue-800'
-}`}>
-  {/* ✅ Show error_code for errors, severity for others */}
-  {suggestion.severity === 'error' && suggestion.error_code
-    ? suggestion.error_code
-    : (suggestion.severity || 'INFO').toUpperCase()
-  }
-</span>
-
-                      {suggestion.state !== 'pending' && (
-                        <span className={`text-xs px-2 py-1 rounded ${
-                          suggestion.state === 'accepted' 
-                            ? 'bg-green-200 text-green-800' 
-                            : 'bg-red-200 text-red-800'
-                        }`}>
-                          {suggestion.state}
-                        </span>
-                      )}
-                      {suggestion.owner && (
-                        <span className="text-xs text-gray-500">
-                          by @{suggestion.owner.username}
-                        </span>
-                      )}
-                      {suggestion.reviewed_by && (
-                        <span className="text-xs text-blue-600">
-                          • reviewed by @{suggestion.reviewed_by.username}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm font-medium text-gray-900 mb-2">
-                      {suggestion.message}
-                    </p>
-                    {suggestion.explanation && (
-                      <p className="text-sm text-gray-600">
-                        {suggestion.explanation}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {suggestion.state === 'pending' && (
-                  <div className="flex gap-2 mt-4">
-                    <button
-                      onClick={() => handleAcceptSuggestion(suggestion.id)}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white text-sm rounded hover:bg-green-700"
-                    >
-                      <ThumbsUp className="w-4 h-4" />
-                      Accept
-                    </button>
-                    <button
-                      onClick={() => handleRejectClick(suggestion.id)}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white text-sm rounded hover:bg-red-700"
-                    >
-                      <ThumbsDown className="w-4 h-4" />
-                      Reject
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+  return (
+    <div key={fileReview.file_id} className="bg-white rounded-lg shadow-lg p-6 mb-8">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h3 className="text-xl font-semibold">{fileReview.file_path}</h3>
+          <span className="text-sm text-gray-500">{fileReview.language}</span>
         </div>
-      );
-    })}
-  </div>
-)}
+        {fileReview.modified_code && fileReview.modified_code !== fileReview.original_code && (
+          <button
+            onClick={() => downloadModifiedCode(fileReview.file_path, fileReview.modified_code!)}
+            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
+          >
+            <Download className="w-4 h-4" /> Download Modified
+          </button>
+        )}
+      </div>
+
+      {/* Original vs Modified Code */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <div>
+          <h4 className="text-sm font-semibold mb-2">Original Code</h4>
+          <pre className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+            <code>{fileReview.original_code}</code>
+          </pre>
+        </div>
+        {fileReview.modified_code && (
+          <div>
+            <h4 className="text-sm font-semibold mb-2">Modified Code</h4>
+            <pre className="bg-gray-900 text-blue-400 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+              <code>{fileReview.modified_code}</code>
+            </pre>
+          </div>
+        )}
+      </div>
+
+      {/* Suggestions under each file */}
+      {fileSuggestions.length > 0 && (
+        <div className="mt-6 border-t border-gray-200 pt-4">
+          <h4 className="text-lg font-semibold mb-3">
+            Suggestions ({fileSuggestions.length})
+          </h4>
+          {fileSuggestions.map((s) => (
+            <div
+              key={s.id}
+              className={`border-l-4 p-4 rounded-lg mb-3 ${
+                s.severity === 'error'
+                  ? 'border-red-500 bg-red-50'
+                  : s.severity === 'warning'
+                  ? 'border-orange-500 bg-orange-50'
+                  : 'border-blue-500 bg-blue-50'
+              }`}
+            >
+              <p className="text-sm font-medium mb-2">
+                Line {s.line_number}: {s.message}
+              </p>
+              {s.explanation && (
+                <p className="text-xs text-gray-600 mb-2">{s.explanation}</p>
+              )}
+
+              {s.state === 'pending' && (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleAcceptSuggestion(s.id)}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white text-xs rounded hover:bg-green-700"
+                  >
+                    <ThumbsUp className="w-3 h-3" /> Accept
+                  </button>
+                  <button
+                    onClick={() => handleRejectClick(s.id)}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white text-xs rounded hover:bg-red-700"
+                  >
+                    <ThumbsDown className="w-3 h-3" /> Reject
+                  </button>
                 </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+})}
+
+                  </div>
+                )}
+
+                
               </div>
             </div>
           ) : (
