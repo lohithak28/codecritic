@@ -303,6 +303,8 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
       if (isMultiFileSubmission) {
         await groupSuggestionsByFile(sid, filteredSuggestions);
       } else {
+        // ✅ FIX: Populate fileReviews even for single file to get filename
+        await populateFileInfo(sid, filteredSuggestions);
         setSuggestions(filteredSuggestions);
         if (fileId) {
           await getModifiedCodeForSingleFile(sid, fileId, filteredSuggestions);
@@ -329,6 +331,39 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
     }
   }
 };
+
+  // ✅ NEW: Helper function to populate file info without waiting for acceptance
+  const populateFileInfo = async (sid: number, suggestions: Suggestion[]) => {
+    try {
+      const token = localStorage.getItem('token');
+      const filesResponse = await fetch(`${API_URL}/api/sessions/${sid}/code`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const filesData = await filesResponse.json();
+      
+      const fileReviewsMap: { [fileId: number]: FileReview } = {};
+      
+      suggestions.forEach(sug => {
+        if (sug.file_id && !fileReviewsMap[sug.file_id]) {
+          const fileInfo = filesData.files.find(f => f.id === sug.file_id);
+          
+          if (fileInfo) {
+            fileReviewsMap[sug.file_id] = {
+              file_id: sug.file_id,
+              file_path: fileInfo?.path || 'Unknown',
+              language: fileInfo?.language || 'unknown',
+              original_code: fileInfo?.content || '',
+              suggestions: []
+            };
+          }
+        }
+      });
+      
+      setFileReviews(Object.values(fileReviewsMap));
+    } catch (error) {
+      console.error('Failed to fetch file info:', error);
+    }
+  };
 
 
 
@@ -701,6 +736,7 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
       const acceptedCount = fileSuggestions.filter(s => s.state === 'accepted').length;
       const rejectedCount = fileSuggestions.filter(s => s.state === 'rejected').length;
       const fileName = fileReviews.find(fr => fr.file_id === Number(fileId))?.file_path || `File #${fileId}`;
+      
       return (
         <div key={fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden mb-6">
           {/* File Header */}
