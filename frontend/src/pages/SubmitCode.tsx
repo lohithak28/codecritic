@@ -700,7 +700,7 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
       const pendingCount = fileSuggestions.filter(s => s.state === 'pending').length;
       const acceptedCount = fileSuggestions.filter(s => s.state === 'accepted').length;
       const rejectedCount = fileSuggestions.filter(s => s.state === 'rejected').length;
-      
+      const fileName = fileReviews.find(fr => fr.file_id === Number(fileId))?.file_path || `File #${fileId}`;
       return (
         <div key={fileId} className="border-2 border-gray-200 rounded-xl overflow-hidden mb-6">
           {/* File Header */}
@@ -708,7 +708,7 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-xl font-semibold text-gray-900">
-                  File #{fileId} - {fileSuggestions.length} suggestions
+                  {fileName} - {fileSuggestions.length} suggestions
                 </h3>
               </div>
               
