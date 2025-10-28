@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sessionAPI, APIError } from '../services/api';
-import { ArrowLeft, Calendar, FileText, Eye, EyeOff, Trash2, Code, Check, X, Clock, Download } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, Eye, EyeOff, Trash2, Code, Check, X, Clock, Download, Search } from 'lucide-react';
 
 interface Suggestion {
   id: number;
@@ -63,8 +63,9 @@ export default function ReviewsHistory() {
   const [expandedSubmissions, setExpandedSubmissions] = useState<Set<number>>(new Set());
   const [loadingModifiedCode, setLoadingModifiedCode] = useState<Set<number>>(new Set());
   const [rejectingId, setRejectingId] = useState<number | null>(null);
-const [rejectionReason, setRejectionReason] = useState('');
-const [rejectionComment, setRejectionComment] = useState('');  // ✅ ADD THIS
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectionComment, setRejectionComment] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');  // ✅ NEW: Search state
   const navigate = useNavigate();
 const REJECTION_REASONS = [
   { value: 'incorrect_suggestion', label: 'Incorrect Suggestion' },
@@ -331,6 +332,17 @@ const handleRejectSuggestion = async (suggestionId: number, reason: string, comm
     }
   };
 
+  // ✅ NEW: Filter sessions based on search query
+  const filteredSessions = sessions.filter(session => {
+    if (!searchQuery.trim()) return true;
+    
+    const query = searchQuery.toLowerCase();
+    const sessionName = (session.session_name || '').toLowerCase();
+    const sessionId = String(session.id).toLowerCase();
+    
+    return sessionName.includes(query) || sessionId.includes(query);
+  });
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200 p-4">
@@ -350,8 +362,40 @@ const handleRejectSuggestion = async (suggestionId: number, reason: string, comm
           {/* Sessions List */}
           <div className="bg-white rounded-lg shadow p-4">
             <h2 className="font-semibold mb-4">Your Sessions</h2>
-            <div className="space-y-2">
-              {sessions.map((session) => (
+            
+            {/* ✅ NEW: Search Input */}
+            <div className="mb-4 relative">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by session ID or name..."
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+              </div>
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  title="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Sessions list with search results info */}
+            {searchQuery && (
+              <p className="text-xs text-gray-600 mb-2">
+                Found {filteredSessions.length} session{filteredSessions.length !== 1 ? 's' : ''}
+              </p>
+            )}
+            
+            <div className="space-y-2 max-h-[calc(100vh-300px)] overflow-y-auto">
+              {filteredSessions.length > 0 ? (
+                filteredSessions.map((session) => (
                 <div key={session.id} className="flex items-center gap-2">
                   <button
                     onClick={() => loadSessionData(session.id)}
@@ -381,7 +425,25 @@ const handleRejectSuggestion = async (suggestionId: number, reason: string, comm
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-              ))}
+              ))
+              ) : (
+                <div className="text-center py-8 text-gray-500">
+                  <Search className="w-12 h-12 mx-auto mb-2 text-gray-400" />
+                  <p className="text-sm">
+                    {searchQuery 
+                      ? 'No sessions match your search' 
+                      : 'No sessions found'}
+                  </p>
+                  {searchQuery && (
+                    <button
+                      onClick={() => setSearchQuery('')}
+                      className="mt-2 text-sm text-blue-600 hover:text-blue-700"
+                    >
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
