@@ -211,12 +211,12 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
   setSuggestions([]);
   setFileReviews([]);
   setSingleFileModifiedCode(null);
-  setCurrentSubmissionId(null);
+  setCurrentSubmissionId(null);  // Always clear first
   
-  console.log('✅ New submission started - fileId:', fileId);
+  console.log('✅ New submission started - fileId:', fileId, 'isMultiFile:', isMultiFile);
   
-  // Get submission_id from backend
-  if (fileId) {
+  // ✅ CRITICAL FIX: Only fetch submission_id for SINGLE file submissions
+  if (!isMultiFile && fileId) {
     try {
       const token = localStorage.getItem('token');
       const fileResponse = await fetch(`${API_URL}/api/sessions/${newSessionId}/code`, {
@@ -228,12 +228,14 @@ const [currentSubmissionId, setCurrentSubmissionId] = useState<number | null>(nu
         const currentFile = fileData.files.find((f: any) => f.id === fileId);
         const submissionId = currentFile?.submission_id || fileId;
         setCurrentSubmissionId(submissionId);
-        console.log('✅ Tracking submission_id:', submissionId);
+        console.log('✅ Single file - tracking submission_id:', submissionId);
       }
     } catch (error) {
       console.error('Failed to get submission_id:', error);
       setCurrentSubmissionId(fileId);
     }
+  } else {
+    console.log('✅ Multi-file submission - skipping submission_id fetch');
   }
   
   // Wait 5 seconds before first poll (let worker start)
@@ -285,18 +287,23 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
 
     let filteredSuggestions = response;
 
-    // ✅ STRICT FILTERING: Only show suggestions for THIS submission
-    if (currentSubmissionId) {
+    // ✅ CRITICAL FIX: Different filtering logic for multi-file vs single-file
+    if (isMultiFileSubmission) {
+      // For multi-file (GitHub/Folder): Show ALL suggestions from this session
+      filteredSuggestions = response;  // No filtering by submission_id!
+      console.log(`✅ Multi-file mode: ${filteredSuggestions.length} suggestions for session ${sid}`);
+    } else if (currentSubmissionId) {
+      // For single file: STRICT filter by submission_id
       filteredSuggestions = response.filter((s: Suggestion) => {
-        // ONLY match by submission_id, NOT by file_id
         const matches = s.submission_id === currentSubmissionId;
         console.log(`Suggestion ${s.id}: submission_id=${s.submission_id}, matches=${matches}`);
         return matches;
       });
-      console.log(`✅ Filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
+      console.log(`✅ Single file filtered: ${filteredSuggestions.length} for submission ${currentSubmissionId}`);
     } else if (fileId) {
       // Fallback: filter by file_id only if we don't have submission_id
       filteredSuggestions = response.filter((s: Suggestion) => s.file_id === fileId);
+      console.log(`✅ Fallback filtered: ${filteredSuggestions.length} for file ${fileId}`);
     }
 
     if (filteredSuggestions.length > 0) {
@@ -331,6 +338,7 @@ const pollForSuggestions = async (sid: number, fileId?: number, attempts: number
     }
   }
 };
+
 
   // ✅ NEW: Helper function to populate file info without waiting for acceptance
   const populateFileInfo = async (sid: number, suggestions: Suggestion[]) => {
@@ -1382,7 +1390,8 @@ function GitHubForm({ sessionId, onComplete, hasPendingSuggestions }: {
       });
 
       if (result.success) {
-        onComplete(`GitHub: ${repoUrl}`, result.session_id, result.file_id, true);
+        onComplete(`GitHub: ${repoUrl}`, result.session_id, undefined, true);
+
       }
     } catch (err: any) {
       if (err instanceof APIError) {
