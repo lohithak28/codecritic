@@ -454,7 +454,7 @@ Return ONLY a valid JSON array (or empty [] if no issues):
     
     try:
         print(f"[DEBUG] Calling Gemini API for {filename} ({language})...")
-        model = genai.GenerativeModel("models/gemini-1.5-flash")
+        model = genai.GenerativeModel("models/gemini-2.5-flash")
         response = model.generate_content(
             prompt,
             generation_config=genai.GenerationConfig(
@@ -717,7 +717,7 @@ Modified Code (return the complete file):
 """
     
     try:
-        model = genai.GenerativeModel("models/gemini-1.5-flash")
+        model = genai.GenerativeModel("models/gemini-2.5-flash")
         response = model.generate_content(
             prompt,
             generation_config=genai.GenerationConfig(
